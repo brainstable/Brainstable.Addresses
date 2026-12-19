@@ -1,0 +1,138 @@
+import { useEffect, useRef } from 'react'
+import { Icon, Map, Marker, TileLayer } from 'sweety-map'
+import type { Coordinates, GeocodePrecision } from '../api/types'
+import { formatCoordinates } from '../utils/labels'
+
+interface AddressMapProps {
+  coordinates: Coordinates
+  label: string
+  precision: GeocodePrecision
+}
+
+const TILE_URL =
+  import.meta.env.VITE_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+
+const TILE_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">участники OpenStreetMap</a>'
+
+const SWEETY_PREFIX =
+  '<a href="https://github.com/brainstable/Sweety" target="_blank" rel="noopener noreferrer">Sweety</a>'
+
+const PIN_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="52" viewBox="0 0 42 52">' +
+  '<path d="M21 2C10.5 2 2 10.4 2 20.8 2 34.2 21 50 21 50s19-15.8 19-29.2C40 10.4 31.5 2 21 2Z" ' +
+  'fill="#0f6b55" stroke="#fffdf8" stroke-width="3"/>' +
+  '<circle cx="21" cy="20" r="7" fill="#fffdf8"/>' +
+  '<circle cx="21" cy="20" r="2.6" fill="#e7a04d"/></svg>'
+
+const PIN_ICON_URL = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(PIN_SVG)}`
+
+const ZOOM_BY_PRECISION: Record<GeocodePrecision, number> = {
+  unknown: 13,
+  country: 5,
+  region: 8,
+  district: 11,
+  locality: 13,
+  street: 15,
+  house: 17,
+}
+
+/**
+ * Интерактивная карта на Sweety (Brainstable).
+ * Sweety подключён через Vite-alias к исходникам git-сабмодуля `vendor/sweety`.
+ */
+export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<Map | null>(null)
+  const markerRef = useRef<Marker | null>(null)
+  const initialCenterRef = useRef<[number, number]>([
+    coordinates.latitude,
+    coordinates.longitude,
+  ])
+  const initialZoomRef = useRef(ZOOM_BY_PRECISION[precision])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) {
+      return
+    }
+
+    const map = new Map(container, {
+      center: initialCenterRef.current,
+      zoom: initialZoomRef.current,
+      minZoom: 3,
+      maxZoom: 19,
+      zoomControl: true,
+      attributionControl: true,
+      attributionPrefix: SWEETY_PREFIX,
+      scrollWheelZoom: false,
+    })
+
+    new TileLayer(TILE_URL, {
+      attribution: TILE_ATTRIBUTION,
+      maxZoom: 19,
+    }).addTo(map)
+
+    mapRef.current = map
+
+    return () => {
+      markerRef.current = null
+      mapRef.current = null
+      map.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) {
+      return
+    }
+
+    const position: [number, number] = [coordinates.latitude, coordinates.longitude]
+    const zoom = ZOOM_BY_PRECISION[precision]
+
+    markerRef.current?.remove()
+    map.setView(position, zoom, { animate: false })
+
+    const icon = new Icon({
+      iconUrl: PIN_ICON_URL,
+      iconSize: [42, 52],
+      iconAnchor: [21, 50],
+      popupAnchor: [0, -46],
+    })
+
+    const marker = new Marker(position, {
+      icon,
+      title: label,
+      alt: `Найденный адрес: ${label}`,
+      riseOnHover: true,
+    }).addTo(map)
+
+    const popup = document.createElement('div')
+    popup.className = 'map-popup'
+    const popupLabel = document.createElement('span')
+    popupLabel.className = 'map-popup__label'
+    popupLabel.textContent = 'Координаты'
+    const popupValue = document.createElement('strong')
+    popupValue.textContent = formatCoordinates(coordinates.latitude, coordinates.longitude)
+    popup.append(popupLabel, popupValue)
+
+    marker.bindPopup(popup, {
+      closeButton: false,
+      autoPan: false,
+      offset: [0, -2],
+    })
+    marker.openPopup()
+    markerRef.current = marker
+    map.invalidateSize()
+  }, [coordinates.latitude, coordinates.longitude, label, precision])
+
+  return (
+    <div
+      ref={containerRef}
+      className="address-map"
+      role="region"
+      aria-label={`Карта с найденным адресом: ${label}`}
+    />
+  )
+}
