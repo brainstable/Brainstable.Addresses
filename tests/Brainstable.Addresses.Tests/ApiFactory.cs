@@ -1,3 +1,4 @@
+using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -6,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Brainstable.Addresses.Tests;
 
-public sealed class ApiFactory : WebApplicationFactory<Program>
+internal sealed class ApiFactory : WebApplicationFactory<Program>
 {
     public StubGeocodingProvider Geocoding { get; } = new();
+
+    public StubFiasClient Fias { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -17,6 +20,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IGeocodingProvider>();
             services.AddSingleton<IGeocodingProvider>(Geocoding);
+            services.RemoveAll<IFiasClient>();
+            services.AddSingleton<IFiasClient>(Fias);
         });
     }
 }

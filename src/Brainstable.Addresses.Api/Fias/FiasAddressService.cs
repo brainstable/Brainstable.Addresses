@@ -1,0 +1,470 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Brainstable.Addresses.Contracts;
+using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Normalization;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+
+namespace Brainstable.Addresses.Fias;
+
+/// <summary>
+/// Сопоставляет нормализованный адрес с объектами ГАР через официальный API ФИАС.
+/// Координаты не возвращает: ГАР подтверждает адрес и выдаёт идентификаторы.
+/// </summary>
+internal sealed class FiasAddressService : IFiasAddressService
+{
+    private const double ExactConfidence = 0.95;
+    private const double PartialHouseConfidence = 0.75;
+    private const double PartialStreetConfidence = 0.55;
+    private const double AmbiguousConfidence = 0.5;
+    private const double GenericConfidence = 0.7;
+
+    private static readonly Regex HouseNumberRegex = new(
+        @"(?:дом|владение|здание|гараж|сооружение)\s+([^\s,]+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static readonly Regex BuildingNumberRegex = new(
+        @"(?:строение|корпус|сооружение|литера|лит\.?)\s+([^\s,]+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static readonly Regex UnitNumberRegex = new(
+        @"(?:квартира|офис|помещение|комната|кабинет)\s+([^\s,]+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private readonly IAddressNormalizer _normalizer;
+    private readonly IFiasClient _fiasClient;
+    private readonly FiasOptions _options;
+    private readonly IMemoryCache _cache;
+    private readonly ILogger<FiasAddressService> _logger;
+
+    public FiasAddressService(
+        IAddressNormalizer normalizer,
+        IFiasClient fiasClient,
+        IOptions<FiasOptions> options,
+        IMemoryCache cache,
+        ILogger<FiasAddressService> logger)
+    {
+        _normalizer = normalizer;
+        _fiasClient = fiasClient;
+        _options = options.Value;
+        _cache = cache;
+        _logger = logger;
+    }
+
+    public async Task<GarMatchResponse> MatchAsync(
+        string address,
+        bool includeInactive,
+        CancellationToken cancellationToken)
+    {
+        var normalized = _normalizer.Normalize(address);
+        var cacheKey =
+            $"fias:match:v1:{_options.AddressType}:{(includeInactive ? 1 : 0)}:" +
+            normalized.NormalizedAddress.ToLowerInvariant();
+
+        if (_options.MatchCacheMinutes > 0 &&
+            _cache.TryGetValue(cacheKey, out GarMatchResponse? cached) &&
+            cached is not null)
+        {
+            _logger.LogDebug("Результат сопоставления с ГАР взят из кэша.");
+            return cached;
+        }
+
+        var searchString = BuildSearchString(normalized.Components);
+        var items = await _fiasClient.SearchAddressItemsAsync(searchString, cancellationToken);
+        var match = Match(normalized.Components, items, includeInactive);
+
+        var response = new GarMatchResponse
+        {
+            OriginalAddress = normalized.OriginalAddress,
+            NormalizedAddress = normalized.NormalizedAddress,
+            Components = normalized.Components,
+            Warnings = normalized.Warnings,
+            Gar = match,
+        };
+
+        if (_options.MatchCacheMinutes > 0)
+        {
+            _cache.Set(cacheKey, response, TimeSpan.FromMinutes(_options.MatchCacheMinutes));
+        }
+
+        return response;
+    }
+
+    public async Task<GarAddressObject> GetByGuidAsync(
+        Guid objectGuid,
+        CancellationToken cancellationToken)
+    {
+        var items = await _fiasClient.GetAddressItemsByGuidAsync(objectGuid, cancellationToken);
+        var item = items.FirstOrDefault(candidate => candidate.ObjectGuid == objectGuid);
+
+        if (item is null)
+        {
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "GAR_OBJECT_NOT_FOUND",
+                "Объект ГАР не найден",
+                "В ГАР не найден объект с указанным GUID.");
+        }
+
+        return MapObject(item);
+    }
+
+    private GarMatchResult Match(
+        AddressComponents components,
+        IReadOnlyList<FiasAddressItem> items,
+        bool includeInactive)
+    {
+        var expectedStreet = NominatimQueryBuilder.ExtractExpectedStreetName(components.Street);
+        var expectedHouse = ExtractComponentValue(components.House);
+        var expectedBuilding = ExtractComponentValue(components.Building);
+        var expectedUnit = ExtractComponentValue(components.Apartment);
+
+        var hasHouse = expectedHouse is not null;
+        var hasBuilding = expectedBuilding is not null;
+        var hasUnit = expectedUnit is not null;
+        var hasStreet = expectedStreet is not null;
+
+        var evaluated = new List<EvaluatedCandidate>();
+        var seenGuids = new HashSet<Guid>();
+
+        foreach (var item in items)
+        {
+            if (!includeInactive && !item.IsActive)
+            {
+                continue;
+            }
+
+            if (item.ObjectGuid is not { } objectGuid || objectGuid == Guid.Empty || !seenGuids.Add(objectGuid))
+            {
+                continue;
+            }
+
+            var fullName = item.FullName ?? string.Empty;
+            var streetMatch = expectedStreet is null || StreetMatches(item, expectedStreet);
+            var houseMatch = expectedHouse is null || HouseMatches(fullName, expectedHouse);
+            var buildingMatch = !hasBuilding || TokenMatches(fullName, BuildingNumberRegex, expectedBuilding!);
+            var unitMatch = !hasUnit || TokenMatches(fullName, UnitNumberRegex, expectedUnit!);
+
+            evaluated.Add(new EvaluatedCandidate(
+                MapObject(item),
+                streetMatch,
+                houseMatch,
+                buildingMatch,
+                unitMatch));
+        }
+
+        if (hasHouse)
+        {
+            var houseBase = evaluated
+                .Where(candidate =>
+                    candidate.Object.ObjectLevelId == 10 &&
+                    candidate.StreetMatch &&
+                    candidate.HouseMatch)
+                .ToList();
+
+            if (hasUnit)
+            {
+                var exactPremises = evaluated
+                    .Where(candidate =>
+                        candidate.Object.ObjectLevelId is 11 or 12 &&
+                        candidate.StreetMatch &&
+                        candidate.HouseMatch &&
+                        candidate.BuildingMatch &&
+                        candidate.UnitMatch)
+                    .ToList();
+
+                if (exactPremises.Count > 0)
+                {
+                    return ResolveExactOrAmbiguous(exactPremises, ExactConfidence);
+                }
+            }
+
+            if (!hasUnit)
+            {
+                var exactHouses = houseBase.Where(candidate => candidate.BuildingMatch).ToList();
+                if (exactHouses.Count > 0)
+                {
+                    return ResolveExactOrAmbiguous(exactHouses, ExactConfidence);
+                }
+            }
+
+            if (houseBase.Count == 1)
+            {
+                return BuildPartial(houseBase[0], PartialHouseConfidence);
+            }
+
+            if (houseBase.Count > 1)
+            {
+                return BuildAmbiguous(houseBase, GarObjectLevel.House);
+            }
+        }
+
+        if (hasStreet)
+        {
+            var streetMatches = evaluated
+                .Where(candidate =>
+                    candidate.Object.ObjectLevelId == 8 &&
+                    candidate.StreetMatch)
+                .ToList();
+
+            if (streetMatches.Count > 0)
+            {
+                if (hasHouse)
+                {
+                    return streetMatches.Count == 1
+                        ? BuildPartial(streetMatches[0], PartialStreetConfidence)
+                        : BuildAmbiguous(streetMatches, GarObjectLevel.Street);
+                }
+
+                return ResolveExactOrAmbiguous(streetMatches, ExactConfidence);
+            }
+
+            if (hasHouse)
+            {
+                return BuildNotFound();
+            }
+        }
+
+        var genericCandidates = evaluated
+            .Where(candidate => candidate.Object.ObjectLevelId != 9)
+            .Take(_options.MaxCandidates)
+            .ToList();
+
+        if (genericCandidates.Count == 0)
+        {
+            return BuildNotFound();
+        }
+
+        if (genericCandidates.Count == 1)
+        {
+            return ResolveExactOrAmbiguous(genericCandidates, GenericConfidence);
+        }
+
+        return BuildAmbiguous(genericCandidates, GarObjectLevel.Unknown);
+    }
+
+    private GarMatchResult ResolveExactOrAmbiguous(
+        IReadOnlyList<EvaluatedCandidate> candidates,
+        double confidence)
+    {
+        if (candidates.Count == 1)
+        {
+            return new GarMatchResult
+            {
+                Status = GarMatchStatus.Exact,
+                Level = candidates[0].Object.Level,
+                Confidence = confidence,
+                Object = candidates[0].Object,
+                Candidates =
+                [
+                    new GarMatchCandidate
+                    {
+                        Object = candidates[0].Object,
+                        Confidence = confidence,
+                    },
+                ],
+            };
+        }
+
+        var level = candidates.Select(candidate => candidate.Object.Level).Distinct().ToArray() is [var singleLevel]
+            ? singleLevel
+            : GarObjectLevel.Unknown;
+
+        return BuildAmbiguous(candidates, level);
+    }
+
+    private GarMatchResult BuildPartial(EvaluatedCandidate candidate, double confidence) => new()
+    {
+        Status = GarMatchStatus.Partial,
+        Level = candidate.Object.Level,
+        Confidence = confidence,
+        Object = candidate.Object,
+        Candidates =
+        [
+            new GarMatchCandidate
+            {
+                Object = candidate.Object,
+                Confidence = confidence,
+            },
+        ],
+    };
+
+    private GarMatchResult BuildAmbiguous(
+        IReadOnlyList<EvaluatedCandidate> candidates,
+        GarObjectLevel level)
+    {
+        var selected = candidates
+            .Take(_options.MaxCandidates)
+            .Select(candidate => new GarMatchCandidate
+            {
+                Object = candidate.Object,
+                Confidence = AmbiguousConfidence,
+            })
+            .ToArray();
+
+        return new GarMatchResult
+        {
+            Status = GarMatchStatus.Ambiguous,
+            Level = level,
+            Confidence = null,
+            Object = null,
+            Candidates = selected,
+        };
+    }
+
+    private static GarMatchResult BuildNotFound() => new()
+    {
+        Status = GarMatchStatus.NotFound,
+        Level = GarObjectLevel.Unknown,
+        Confidence = null,
+        Object = null,
+        Candidates = [],
+    };
+
+    private static GarAddressObject MapObject(FiasAddressItem item)
+    {
+        var details = item.AddressDetails;
+        var hierarchy = (item.Hierarchy ?? [])
+            .Where(part => part.ObjectGuid is not null && part.ObjectGuid != Guid.Empty)
+            .Select(part => new GarHierarchyItem
+            {
+                ObjectId = part.ObjectId,
+                ObjectGuid = part.ObjectGuid!.Value,
+                ObjectLevelId = part.ObjectLevelId,
+                Level = MapLevel(part.ObjectLevelId),
+                FullName = part.FullName,
+                FullNameShort = part.FullNameShort,
+                ObjectType = part.ObjectType,
+            })
+            .ToArray();
+
+        return new GarAddressObject
+        {
+            ObjectId = item.ObjectId,
+            ObjectGuid = item.ObjectGuid!.Value,
+            ObjectLevelId = item.ObjectLevelId,
+            Level = MapLevel(item.ObjectLevelId),
+            IsActive = item.IsActive,
+            RegionCode = item.RegionCode,
+            FullName = item.FullName,
+            Path = item.Path,
+            PostalCode = details?.PostalCode,
+            Okato = details?.Okato,
+            Oktmo = details?.Oktmo,
+            KladrCode = details?.KladrCode,
+            CadastralNumber = details?.CadastralNumber,
+            Hierarchy = hierarchy,
+        };
+    }
+
+    private static GarObjectLevel MapLevel(int objectLevelId) => objectLevelId switch
+    {
+        0 => GarObjectLevel.Unknown,
+        1 => GarObjectLevel.Region,
+        6 => GarObjectLevel.Locality,
+        8 => GarObjectLevel.Street,
+        9 => GarObjectLevel.LandPlot,
+        10 => GarObjectLevel.House,
+        11 => GarObjectLevel.Premises,
+        12 => GarObjectLevel.Room,
+        _ => GarObjectLevel.Other,
+    };
+
+    private static string BuildSearchString(AddressComponents components)
+    {
+        var parts = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(components.PostalCode))
+        {
+            parts.Add(components.PostalCode);
+        }
+
+        parts.Add(components.Country);
+        AddIfPresent(parts, components.Region);
+        AddIfPresent(parts, components.District);
+        AddIfPresent(parts, components.Locality);
+        AddIfPresent(parts, components.Street);
+        AddIfPresent(parts, components.House);
+        AddIfPresent(parts, components.Building);
+        AddIfPresent(parts, components.Apartment);
+        return string.Join(", ", parts);
+    }
+
+    private static void AddIfPresent(List<string> parts, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            parts.Add(value);
+        }
+    }
+
+    private static bool StreetMatches(FiasAddressItem item, string expectedStreet)
+    {
+        var street = item.Hierarchy?
+            .FirstOrDefault(part => part.ObjectLevelId == 8)?
+            .FullName;
+
+        if (string.IsNullOrWhiteSpace(street))
+        {
+            street = item.FullName;
+        }
+
+        return Compact(street).Contains(expectedStreet, StringComparison.Ordinal);
+    }
+
+    private static bool HouseMatches(string fullName, string expectedHouse) =>
+        TokenMatches(fullName, HouseNumberRegex, expectedHouse);
+
+    private static bool TokenMatches(string fullName, Regex regex, string expected)
+    {
+        var match = regex.Match(fullName);
+        return match.Success &&
+               string.Equals(
+                   NominatimQueryBuilder.NormalizeHouseForComparison(match.Groups[1].Value),
+                   expected,
+                   StringComparison.Ordinal);
+    }
+
+    private static string? ExtractComponentValue(string? canonicalComponent)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalComponent))
+        {
+            return null;
+        }
+
+        var trimmed = canonicalComponent.Trim();
+        var separatorIndex = trimmed.IndexOf(' ');
+        var value = separatorIndex >= 0 ? trimmed[(separatorIndex + 1)..].Trim() : trimmed;
+        return value.Length == 0
+            ? null
+            : NominatimQueryBuilder.NormalizeHouseForComparison(value);
+    }
+
+    private static string Compact(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value.ToLowerInvariant().Replace('ё', 'е'))
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private sealed record EvaluatedCandidate(
+        GarAddressObject Object,
+        bool StreetMatch,
+        bool HouseMatch,
+        bool BuildingMatch,
+        bool UnitMatch);
+}

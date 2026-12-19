@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
 
 namespace Brainstable.Addresses.Tests;
@@ -34,11 +35,17 @@ internal sealed class StubHttpMessageHandler : HttpMessageHandler
 
     public List<Uri> RequestUris { get; } = [];
 
+    public List<Dictionary<string, string>> RequestHeaders { get; } = [];
+
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
         RequestUris.Add(request.RequestUri!);
+        RequestHeaders.Add(request.Headers.ToDictionary(
+            header => header.Key,
+            header => string.Join(",", header.Value),
+            StringComparer.OrdinalIgnoreCase));
         return _responder(request, RequestUris.Count);
     }
 
@@ -47,4 +54,45 @@ internal sealed class StubHttpMessageHandler : HttpMessageHandler
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         };
+}
+
+internal sealed class StubHttpClientFactory : IHttpClientFactory
+{
+    private readonly IReadOnlyDictionary<string, HttpMessageHandler> _handlers;
+
+    public StubHttpClientFactory(IReadOnlyDictionary<string, HttpMessageHandler> handlers)
+    {
+        _handlers = handlers;
+    }
+
+    public HttpClient CreateClient(string name) => new(_handlers[name], disposeHandler: false);
+}
+
+internal sealed class StubFiasClient : IFiasClient
+{
+    public Func<string, IReadOnlyList<FiasAddressItem>> SearchHandler { get; set; } =
+        _ => [];
+
+    public Func<Guid, IReadOnlyList<FiasAddressItem>> GuidHandler { get; set; } =
+        _ => [];
+
+    public List<string> SearchRequests { get; } = [];
+
+    public List<Guid> GuidRequests { get; } = [];
+
+    public Task<IReadOnlyList<FiasAddressItem>> SearchAddressItemsAsync(
+        string searchString,
+        CancellationToken cancellationToken)
+    {
+        SearchRequests.Add(searchString);
+        return Task.FromResult(SearchHandler(searchString));
+    }
+
+    public Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsByGuidAsync(
+        Guid objectGuid,
+        CancellationToken cancellationToken)
+    {
+        GuidRequests.Add(objectGuid);
+        return Task.FromResult(GuidHandler(objectGuid));
+    }
 }

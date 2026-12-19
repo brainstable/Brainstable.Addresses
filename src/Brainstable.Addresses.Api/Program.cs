@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -72,6 +73,23 @@ builder.Services.AddHttpClient<IGeocodingProvider, NominatimGeocodingProvider>((
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
 builder.Services.AddSingleton<IGeocodingService, GeocodingService>();
+builder.Services.AddOptions<FiasOptions>()
+    .Bind(builder.Configuration.GetSection(FiasOptions.SectionName))
+    .Validate(options => IsAbsoluteHttpUrl(options.BaseUrl), "Fias:BaseUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(options => IsAbsoluteHttpUrl(options.AuthUrl), "Fias:AuthUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(options => IsAbsoluteHttpUrl(options.TokenScopeUrl), "Fias:TokenScopeUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(options => options.AddressType is 1 or 2, "Fias:AddressType должен быть 1 (административное деление) или 2 (муниципальное).")
+    .Validate(options => options.TimeoutSeconds is >= 1 and <= 120, "Fias:TimeoutSeconds должен быть от 1 до 120.")
+    .Validate(options => options.TokenLifetimeMinutes is >= 1 and <= 1440, "Fias:TokenLifetimeMinutes должен быть от 1 до 1440.")
+    .Validate(options => options.MatchCacheMinutes is >= 0 and <= 10080, "Fias:MatchCacheMinutes должен быть от 0 до 10080.")
+    .Validate(options => options.MaxCandidates is >= 1 and <= 20, "Fias:MaxCandidates должен быть от 1 до 20.")
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient(FiasHttpClients.Auth, client => client.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient(FiasHttpClients.Api, client => client.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddSingleton<IFiasTokenProvider, FiasTokenProvider>();
+builder.Services.AddSingleton<IFiasClient, FiasClient>();
+builder.Services.AddSingleton<IFiasAddressService, FiasAddressService>();
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>
@@ -132,5 +150,9 @@ static string BuildUserAgent(GeocodingOptions options)
         ? userAgent
         : $"{userAgent} (+mailto:{options.ContactEmail.Trim()})";
 }
+
+static bool IsAbsoluteHttpUrl(string? value) =>
+    Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
 public partial class Program;
