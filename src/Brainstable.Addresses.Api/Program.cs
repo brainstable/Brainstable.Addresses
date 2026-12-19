@@ -1,12 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Normalization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.EventLog;
 using Microsoft.Extensions.Options;
-using Brainstable.Addresses.Errors;
-using Brainstable.Addresses.Geocoding;
-using Brainstable.Addresses.Normalization;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -72,7 +72,17 @@ builder.Services.AddHttpClient<IGeocodingProvider, NominatimGeocodingProvider>((
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
 builder.Services.AddSingleton<IGeocodingService, GeocodingService>();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Info.Title = "Brainstable.Addresses API";
+        document.Info.Version = "v1";
+        document.Info.Description =
+            "REST API для нормализации российских адресов и определения координат по адресу.";
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
