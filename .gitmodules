@@ -1,0 +1,3 @@
+[submodule "vendor/sweety"]
+	path = vendor/sweety
+	url = https://github.com/brainstable/Sweety.git
