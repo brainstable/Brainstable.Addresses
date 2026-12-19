@@ -2,11 +2,21 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.EventLog;
+using Microsoft.Extensions.Options;
 using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// API пишет журнал в консоль. Системный журнал Windows Event Log необязателен
+// и недоступен под некоторыми учётными записями, поэтому отключаем только его.
+if (OperatingSystem.IsWindows())
+{
+    builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.None);
+}
 
 builder.Services
     .AddControllers()
@@ -24,10 +34,57 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddSingleton<IAddressNormalizer, AddressNormalizer>();
+builder.Services.AddOptions<GeocodingOptions>()
+    .Bind(builder.Configuration.GetSection(GeocodingOptions.SectionName))
+    .Validate(
+        options => Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var uri) &&
+                   (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps),
+        "Geocoding:BaseUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.UserAgent) && options.UserAgent.Length <= 256,
+        "Geocoding:UserAgent должен быть непустой строкой длиной до 256 символов.")
+    .Validate(
+        options => string.IsNullOrWhiteSpace(options.ContactEmail) ||
+                   (options.ContactEmail.Contains('@') && !options.ContactEmail.Any(char.IsWhiteSpace)),
+        "Geocoding:ContactEmail должен быть корректным адресом электронной почты или пустой строкой.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Language),
+        "Geocoding:Language не должен быть пустым.")
+    .Validate(
+        options => options.TimeoutSeconds is >= 1 and <= 120,
+        "Geocoding:TimeoutSeconds должен быть от 1 до 120.")
+    .Validate(
+        options => options.MinRequestIntervalMilliseconds is >= 0 and <= 60000,
+        "Geocoding:MinRequestIntervalMilliseconds должен быть от 0 до 60000.")
+    .Validate(
+        options => options.CacheTtlMinutes is >= 0 and <= 10080,
+        "Geocoding:CacheTtlMinutes должен быть от 0 до 10080.")
+    .ValidateOnStart();
+
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<NominatimRateLimiter>();
+builder.Services.AddHttpClient<IGeocodingProvider, NominatimGeocodingProvider>((services, client) =>
+{
+    var options = services.GetRequiredService<IOptions<GeocodingOptions>>().Value;
+    client.Timeout = Timeout.InfiniteTimeSpan;
+    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", BuildUserAgent(options));
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
+builder.Services.AddSingleton<IGeocodingService, GeocodingService>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+var geocodingOptions = app.Services.GetRequiredService<IOptions<GeocodingOptions>>().Value;
+if (geocodingOptions.BaseUrl.Contains("nominatim.openstreetmap.org", StringComparison.OrdinalIgnoreCase) &&
+    string.IsNullOrWhiteSpace(geocodingOptions.ContactEmail))
+{
+    app.Logger.LogWarning(
+        "Не задан Geocoding:ContactEmail. Публичный Nominatim требует указать контактный email; " +
+        "задайте его через переменную окружения Geocoding__ContactEmail или appsettings.");
+}
 
 app.UseExceptionHandler();
 
@@ -55,5 +112,13 @@ app.MapHealthChecks("/health", new HealthCheckOptions
 app.MapControllers();
 
 app.Run();
+
+static string BuildUserAgent(GeocodingOptions options)
+{
+    var userAgent = options.UserAgent.Trim();
+    return string.IsNullOrWhiteSpace(options.ContactEmail)
+        ? userAgent
+        : $"{userAgent} (+mailto:{options.ContactEmail.Trim()})";
+}
 
 public partial class Program;

@@ -19,20 +19,26 @@ public static class ValidationProblemFactory
             }
 
             var key = NormalizeKey(rawKey);
-            var messages = GetMessages(entry, key, rawKey);
             if (!errors.TryGetValue(key, out var target))
             {
                 target = [];
                 errors[key] = target;
             }
 
-            foreach (var message in messages)
+            foreach (var error in entry.Errors)
             {
+                var message = GetMessage(error, key);
                 if (!target.Contains(message, StringComparer.Ordinal))
                 {
                     target.Add(message);
                 }
             }
+        }
+
+        // При ошибке десериализации MVC иногда дублирует общую ошибку параметра запроса.
+        if (errors.Count > 1 && errors.ContainsKey("body"))
+        {
+            errors.Remove("body");
         }
 
         var result = errors.ToDictionary(
@@ -43,31 +49,35 @@ public static class ValidationProblemFactory
         return ApiProblems.Validation(context.HttpContext, result).ToProblemResult();
     }
 
-    private static IEnumerable<string> GetMessages(ModelStateEntry entry, string key, string rawKey)
+    private static string GetMessage(ModelError error, string key)
     {
-        foreach (var error in entry.Errors)
+        var message = error.ErrorMessage;
+        var isFrameworkMessage =
+            error.Exception is JsonException ||
+            string.IsNullOrWhiteSpace(message) ||
+            message.StartsWith("The ", StringComparison.Ordinal) ||
+            message.Contains("JSON", StringComparison.Ordinal) ||
+            message.Contains("request field is required", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("non-empty request body", StringComparison.OrdinalIgnoreCase);
+
+        if (!isFrameworkMessage)
         {
-            if (key == "body" || error.Exception is JsonException)
-            {
-                yield return "Тело запроса должно быть корректным JSON-объектом с допустимыми значениями полей.";
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(error.ErrorMessage))
-            {
-                yield return error.ErrorMessage;
-                continue;
-            }
-
-            yield return "Некорректное значение поля.";
+            return message;
         }
 
-        _ = rawKey;
+        return key switch
+        {
+            "address" => "Укажите корректный адрес строкой длиной от 1 до 500 символов.",
+            "minPrecision" =>
+                "Недопустимое значение минимальной точности. Допустимые значения: " +
+                "unknown, country, region, district, locality, street, house.",
+            _ => "Тело запроса должно быть корректным JSON-объектом с допустимыми значениями полей.",
+        };
     }
 
     private static string NormalizeKey(string rawKey)
     {
-        if (string.IsNullOrWhiteSpace(rawKey) || rawKey == "$")
+        if (string.IsNullOrWhiteSpace(rawKey) || rawKey is "$" or "request")
         {
             return "body";
         }
