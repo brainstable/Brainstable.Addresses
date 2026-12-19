@@ -94,3 +94,30 @@ GET {{baseUrl}}/health
 
 ### 14. OpenAPI-спецификация
 GET {{baseUrl}}/openapi/v1.json
+
+### 15. Проверка по ГАР: точный дом
+POST {{baseUrl}}/api/v1/addresses/gar/match
+Content-Type: application/json
+
+{
+  "address": "г Москва, ул Тверская, д 7"
+}
+
+### 16. Дом подтверждён, корпус в ГАР не подтверждён: status = partial
+POST {{baseUrl}}/api/v1/addresses/gar/match
+Content-Type: application/json
+
+{
+  "address": "397150, Воронежская обл., Борисоглебский р-н, с. Чигорак, ул. Центральная, д. 3, к. 2"
+}
+
+### 17. Запрос с корпусом, которого нет у найденного дома
+POST {{baseUrl}}/api/v1/addresses/gar/match
+Content-Type: application/json
+
+{
+  "address": "г Москва, ул Щепкина, д. 47, к. 17"
+}
+
+### 18. Объект ГАР по GUID, полученному в запросе 15
+GET {{baseUrl}}/api/v1/gar/objects/cb983f95-4865-4320-bba0-ab6edc396ba5
