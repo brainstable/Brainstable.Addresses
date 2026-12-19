@@ -361,6 +361,12 @@ internal static class AddressParser
                 continue;
             }
 
+            if (TextNormalizer.LooksLikeCodeFragment(text))
+            {
+                result.Add(UnclassifiedPart(text));
+                continue;
+            }
+
             if (TextNormalizer.LooksLikeHouseNumber(text))
             {
                 var hasContext = HasKind(result, AddressPartKind.Locality) ||
@@ -492,6 +498,18 @@ internal static class AddressParser
 
             if (!hasStreet)
             {
+                var explicitStreetAhead = candidates
+                    .Skip(index + 1)
+                    .Any(candidate => candidate.Part?.Kind == AddressPartKind.Street);
+
+                if (explicitStreetAhead)
+                {
+                    // Явно типизированная улица важнее: необъявленный фрагмент перед ней
+                    // не должен превращаться во вторую улицу.
+                    result.Add(UnclassifiedPart(text));
+                    continue;
+                }
+
                 result.Add(new AddressPart(
                     AddressPartKind.Street,
                     text,

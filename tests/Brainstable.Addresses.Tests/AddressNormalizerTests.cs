@@ -133,6 +133,56 @@ public sealed class AddressNormalizerTests
     }
 
     [Fact]
+    public void Normalize_does_not_turn_code_before_explicit_street_into_second_street()
+    {
+        var result = _normalizer.Normalize("МОСКВА,И-110,УЛ.ЩЕПКИНА,47,К.17");
+
+        Assert.Equal(
+            "Россия, г. Москва, ул. Щепкина, д. 47, корп. 17, И-110",
+            result.NormalizedAddress);
+        Assert.Equal("ул. Щепкина", result.Components.Street);
+        Assert.Equal("д. 47", result.Components.House);
+        Assert.Equal("корп. 17", result.Components.Building);
+        Assert.Equal(["И-110"], result.Components.Unclassified);
+        Assert.Equal(
+            ["UNCLASSIFIED_PART", "HOUSE_TYPE_ASSUMED"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+        Assert.DoesNotContain("ул. И-110", result.NormalizedAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain("STREET_TYPE_ASSUMED", result.Warnings.Select(warning => warning.Code));
+    }
+
+    [Fact]
+    public void Normalize_prefers_explicit_street_over_untyped_name_before_it()
+    {
+        var result = _normalizer.Normalize("Москва, Северный, ул. Щепкина, д. 47, к. 17");
+
+        Assert.Equal(
+            "Россия, г. Москва, ул. Щепкина, д. 47, корп. 17, Северный",
+            result.NormalizedAddress);
+        Assert.Equal("ул. Щепкина", result.Components.Street);
+        Assert.Equal(["Северный"], result.Components.Unclassified);
+        Assert.Equal(
+            ["UNCLASSIFIED_PART"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+    }
+
+    [Fact]
+    public void Normalize_keeps_code_like_fragment_unclassified_without_locality()
+    {
+        var result = _normalizer.Normalize("И-110, ул. Щепкина, д. 47, к. 17");
+
+        Assert.Equal(
+            "Россия, ул. Щепкина, д. 47, корп. 17, И-110",
+            result.NormalizedAddress);
+        Assert.Null(result.Components.Locality);
+        Assert.Equal("ул. Щепкина", result.Components.Street);
+        Assert.Equal(["И-110"], result.Components.Unclassified);
+        Assert.Equal(
+            ["UNCLASSIFIED_PART", "INCOMPLETE_ADDRESS"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+    }
+
+    [Fact]
     public void Normalize_combines_multiple_buildings()
     {
         var result = _normalizer.Normalize("г. Москва, ул. Тверская, д. 7, корп. 1, стр. 2");

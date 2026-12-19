@@ -58,6 +58,10 @@ internal static class TextNormalizer
         @"^(?:этаж|подъезд|секция|блок|вход|лестничная|лестничный|номер)(?:\s|$|:|\.)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
+    private static readonly Regex CodeLikeFragmentRegex = new(
+        @"^[\p{L}]{1,4}-\d+(?:[-/]\d+)?[\p{L}]?$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly Regex NumberWithLetterRegex = new(
         @"^(?<number>\d[\d/\-]*)\s+(?<letter>[\p{L}])$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -143,6 +147,13 @@ internal static class TextNormalizer
     }
 
     public static bool IsLikelyExtra(string value) => ExtraPrefixRegex.IsMatch(CleanFragment(value));
+
+    /// <summary>Похожий на код фрагмент вроде «И-110»: без явного типа это не улица и не город.</summary>
+    public static bool LooksLikeCodeFragment(string value)
+    {
+        var text = CleanFragment(value);
+        return text.Length > 0 && CodeLikeFragmentRegex.IsMatch(text);
+    }
 
     public static string FixNameCasing(string value)
     {
