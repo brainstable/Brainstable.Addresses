@@ -1,0 +1,259 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { geocodeFixture, warningNormalizeFixture } from '../src/test/fixtures'
+
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X8Q5WQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+interface AddressRequest {
+  address: string
+  minPrecision?: string
+}
+
+interface MockResult {
+  status?: number
+  body: unknown
+}
+
+type AddressHandler = (request: AddressRequest, attempt: number) => MockResult
+
+interface BackendMock {
+  normalizeRequests: AddressRequest[]
+  geocodeRequests: AddressRequest[]
+}
+
+async function mockBackend(
+  page: Page,
+  handlers: { normalize?: AddressHandler; geocode?: AddressHandler } = {},
+): Promise<BackendMock> {
+  const calls: BackendMock = {
+    normalizeRequests: [],
+    geocodeRequests: [],
+  }
+
+  await page.route('**/tile.openstreetmap.org/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: ONE_PIXEL_PNG,
+    })
+  })
+
+  await page.route('**/health', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'Healthy', timestamp: '2026-12-19T19:00:00Z' }),
+    })
+  })
+
+  await page.route('**/api/v1/addresses/**', async (route: Route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const payload = request.postDataJSON() as AddressRequest
+
+    if (url.pathname.endsWith('/normalize')) {
+      calls.normalizeRequests.push(payload)
+      const result = handlers.normalize?.(payload, calls.normalizeRequests.length) ?? {
+        status: 200,
+        body: warningNormalizeFixture,
+      }
+      await fulfillResult(route, result)
+      return
+    }
+
+    if (url.pathname.endsWith('/geocode')) {
+      calls.geocodeRequests.push(payload)
+      const result = handlers.geocode?.(payload, calls.geocodeRequests.length) ?? {
+        status: 200,
+        body: geocodeFixture,
+      }
+      await fulfillResult(route, result)
+      return
+    }
+
+    await route.fulfill({ status: 404, body: 'Not found' })
+  })
+
+  return calls
+}
+
+async function fulfillResult(route: Route, result: MockResult) {
+  await route.fulfill({
+    status: result.status ?? 200,
+    contentType: (result.status ?? 200) >= 400 ? 'application/problem+json' : 'application/json',
+    body: JSON.stringify(result.body),
+  })
+}
+
+test('главная страница показывает форму, пустые состояния и статус API', async ({ page }) => {
+  await mockBackend(page)
+  await page.goto('/')
+
+  await expect(page).toHaveTitle(/Brainstable Адреса/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: /Адрес в одну строку/i }),
+  ).toBeVisible()
+  await expect(page.getByText('API на связи')).toBeVisible()
+  await expect(page.getByLabel('Адрес', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Найти координаты', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Нормализовать', exact: true })).toBeEnabled()
+  await expect(
+    page.getByRole('heading', { name: 'Разберём адрес по составляющим' }),
+  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Точка на карте' })).toBeVisible()
+})
+
+test('геокодирует адрес, рисует карту Sweety и сохраняет историю после перезагрузки', async ({
+  page,
+}) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  await page.getByLabel('Адрес', { exact: true }).fill('г Москва, ул Тверская, д 7')
+  await page.getByLabel('Минимальная точность').selectOption('house')
+  await page.getByRole('button', { name: 'Найти координаты', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
+  await expect(page.locator('.normalized-address')).toHaveText(
+    'Россия, г. Москва, ул. Тверская, д. 7',
+  )
+  await expect(page.locator('.precision-badge')).toHaveText('Дом')
+  await expect(page.getByText('Найден дом с совпавшим номером.')).toBeVisible()
+  await expect(page.locator('.coord-value').first()).toContainText('55.758339')
+  await expect(page.locator('.coord-value').nth(1)).toContainText('37.611010')
+
+  await expect(page.locator('.address-map.sweety-container')).toBeVisible()
+  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.map-popup')).toContainText('55.758339, 37.611010')
+  await expect
+    .poll(() => page.locator('.address-map .sweety-tile-loaded').count())
+    .toBeGreaterThan(0)
+  await expect(page.locator('.sweety-control-attribution')).toContainText('OpenStreetMap')
+  await expect(page.locator('.sweety-control-attribution')).toContainText('Sweety')
+
+  expect(calls.geocodeRequests).toEqual([
+    { address: 'г Москва, ул Тверская, д 7', minPrecision: 'house' },
+  ])
+
+  const history = page.getByRole('region', { name: 'Недавние запросы' })
+  await expect(history).toBeVisible()
+  await expect(history.getByText('Координаты', { exact: true })).toBeVisible()
+  await expect(history.getByText('55.758339, 37.611010')).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Недавние запросы' })).toBeVisible()
+  await page
+    .getByRole('button', {
+      name: 'Открыть сохранённый результат для адреса: г Москва, ул Тверская, д 7',
+    })
+    .click()
+
+  await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
+  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.coord-value').first()).toContainText('55.758339')
+  expect(calls.geocodeRequests).toHaveLength(1)
+})
+
+test('нормализует адрес, показывает предупреждения и не запускает геокодер', async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  await page.getByLabel('Адрес', { exact: true }).fill('Москва, Тверская, 7')
+  await page.getByRole('button', { name: 'Нормализовать', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Адрес приведён к стандарту' })).toBeVisible()
+  await expect(page.locator('.normalized-address')).toHaveText(
+    'Россия, г. Москва, ул. Тверская, д. 7',
+  )
+  await expect(page.locator('.warnings')).toContainText('STREET_TYPE_ASSUMED')
+  await expect(page.locator('.warnings')).toContainText('HOUSE_TYPE_ASSUMED')
+  await expect(page.locator('.components-grid')).toContainText('ул. Тверская')
+  await expect(page.locator('.components-grid')).toContainText('д. 7')
+  await expect(page.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeVisible()
+  await expect(page.locator('.address-map.sweety-container')).toHaveCount(0)
+
+  expect(calls.normalizeRequests).toEqual([{ address: 'Москва, Тверская, 7' }])
+  expect(calls.geocodeRequests).toEqual([])
+  await expect(page.getByRole('region', { name: 'Недавние запросы' })).toContainText(
+    'Нормализация',
+  )
+})
+
+test('показывает ошибку точности и успешно повторяет запрос', async ({ page }) => {
+  const calls = await mockBackend(page, {
+    geocode: (_request, attempt) =>
+      attempt === 1
+        ? {
+            status: 422,
+            body: {
+              title: 'Недостаточная точность геокодирования',
+              status: 422,
+              detail: 'Найден объект с точностью «улица», но требуется не ниже «дом».',
+              instance: '/api/v1/addresses/geocode',
+              code: 'GEOCODING_PRECISION_TOO_LOW',
+              traceId: 'trace-e2e',
+            },
+          }
+        : { body: geocodeFixture },
+  })
+  await page.goto('/')
+
+  await page.getByLabel('Адрес', { exact: true }).fill('г. Москва, ул. Тверская')
+  await page.getByLabel('Минимальная точность').selectOption('house')
+  await page.getByRole('button', { name: 'Найти координаты', exact: true }).click()
+
+  const errorCard = page.locator('.error-card')
+  await expect(errorCard).toBeVisible()
+  await expect(errorCard.getByRole('heading', { name: 'Недостаточная точность геокодирования' })).toBeVisible()
+  await expect(errorCard).toContainText('GEOCODING_PRECISION_TOO_LOW')
+  await expect(errorCard).toContainText('trace-e2e')
+  await expect(page.getByRole('heading', { name: 'Пока без координат' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Недавние запросы' })).toHaveCount(0)
+
+  await errorCard.getByRole('button', { name: 'Попробовать снова' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
+  expect(calls.geocodeRequests).toHaveLength(2)
+  expect(calls.geocodeRequests[1]).toEqual({
+    address: 'г. Москва, ул. Тверская',
+    minPrecision: 'house',
+  })
+  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+})
+
+test('валидирует пустой адрес и не отправляет запрос', async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  await page.getByRole('button', { name: 'Найти координаты', exact: true }).click()
+
+  await expect(page.getByRole('alert')).toContainText('Введите адрес, чтобы продолжить.')
+  await expect(page.getByLabel('Адрес', { exact: true })).toBeFocused()
+  await expect(page.getByLabel('Адрес', { exact: true })).toHaveAttribute('aria-invalid', 'true')
+  expect(calls.geocodeRequests).toEqual([])
+  expect(calls.normalizeRequests).toEqual([])
+})
+
+test('мобильная версия не создаёт горизонтальную прокрутку и показывает результат', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockBackend(page)
+  await page.goto('/')
+
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0)
+
+  await page.getByLabel('Адрес', { exact: true }).fill('Москва, Красная площадь, 1')
+  await page.getByRole('button', { name: 'Найти координаты', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
+  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0)
+  await expect(page.locator('.workspace')).toBeInViewport()
+})
