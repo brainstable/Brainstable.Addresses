@@ -55,25 +55,11 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
         var expectedHouse = NominatimQueryBuilder.ExtractExpectedHouseNumber(query.Components.House);
         var expectedStreet = NominatimQueryBuilder.ExtractExpectedStreetName(query.Components.Street);
 
-        var queryWithHouse = NominatimQueryBuilder.Build(query.Components, includeHouse: true);
-        var result = await ExecuteSearchAsync(queryWithHouse, expectedHouse, expectedStreet, cancellationToken);
-
-        if (result is null && expectedHouse is not null)
-        {
-            // Дом не найден или вернулся другой номер: пробуем найти хотя бы улицу или населённый пункт.
-            var queryWithoutHouse = NominatimQueryBuilder.Build(query.Components, includeHouse: false);
-            if (!string.Equals(queryWithoutHouse, queryWithHouse, StringComparison.Ordinal))
-            {
-                _logger.LogDebug(
-                    "Точный номер дома не сопоставлен; повторяем запрос без номера дома: {Query}",
-                    queryWithoutHouse);
-                result = await ExecuteSearchAsync(
-                    queryWithoutHouse,
-                    expectedHouse: null,
-                    expectedStreet,
-                    cancellationToken);
-            }
-        }
+        var result = await SearchWithFallbacksAsync(
+            query.Components,
+            expectedHouse,
+            expectedStreet,
+            cancellationToken);
 
         if (result is null)
         {
@@ -86,6 +72,90 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Выполняет поиск от самого точного варианта к более простым. Если полный запрос
+    /// не дал результата, пробуем убрать дом, затем административные компоненты,
+    /// которые в OSM могут называться иначе (например, район и городской округ).
+    /// </summary>
+    private async Task<GeocodingResult?> SearchWithFallbacksAsync(
+        AddressComponents components,
+        string? expectedHouse,
+        string? expectedStreet,
+        CancellationToken cancellationToken)
+    {
+        var attemptedQueries = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var variant in GetQueryVariants(components))
+        {
+            var queryWithHouse = NominatimQueryBuilder.Build(variant, includeHouse: true);
+
+            if (expectedHouse is not null && attemptedQueries.Add(queryWithHouse))
+            {
+                var withHouse = await ExecuteSearchAsync(
+                    queryWithHouse,
+                    expectedHouse,
+                    expectedStreet,
+                    cancellationToken);
+
+                if (withHouse is not null)
+                {
+                    return withHouse;
+                }
+            }
+
+            var queryWithoutHouse = NominatimQueryBuilder.Build(variant, includeHouse: false);
+            if (!attemptedQueries.Add(queryWithoutHouse))
+            {
+                continue;
+            }
+
+            if (expectedHouse is not null)
+            {
+                _logger.LogDebug(
+                    "Точный номер дома не сопоставлен; повторяем запрос без номера дома: {Query}",
+                    queryWithoutHouse);
+            }
+
+            var withoutHouse = await ExecuteSearchAsync(
+                queryWithoutHouse,
+                expectedHouse: null,
+                expectedStreet,
+                cancellationToken);
+
+            if (withoutHouse is not null)
+            {
+                return withoutHouse;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<AddressComponents> GetQueryVariants(AddressComponents components)
+    {
+        yield return components;
+
+        var withoutAdministrativeDetails = components;
+
+        if (withoutAdministrativeDetails.District is not null)
+        {
+            withoutAdministrativeDetails = withoutAdministrativeDetails with { District = null };
+            yield return withoutAdministrativeDetails;
+        }
+
+        if (withoutAdministrativeDetails.PostalCode is not null)
+        {
+            withoutAdministrativeDetails = withoutAdministrativeDetails with { PostalCode = null };
+            yield return withoutAdministrativeDetails;
+        }
+
+        if (withoutAdministrativeDetails.Region is not null)
+        {
+            withoutAdministrativeDetails = withoutAdministrativeDetails with { Region = null };
+            yield return withoutAdministrativeDetails;
+        }
     }
 
     private async Task<GeocodingResult?> ExecuteSearchAsync(

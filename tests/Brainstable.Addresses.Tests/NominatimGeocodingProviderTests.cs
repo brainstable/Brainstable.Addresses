@@ -174,6 +174,55 @@ public sealed class NominatimGeocodingProviderTests
     }
 
     [Fact]
+    public async Task Geocode_retries_without_district_when_osm_uses_different_administrative_name()
+    {
+        var streetJson = JsonSerializer.Serialize(new[]
+        {
+            Place(410, "51.4361128", "42.1401431", "tertiary",
+                new Dictionary<string, string>
+                {
+                    ["road"] = "Центральная улица",
+                    ["city"] = "Чигорак",
+                    ["state"] = "Воронежская область",
+                    ["postcode"] = "397150",
+                },
+                type: "tertiary",
+                displayName:
+                    "Центральная улица, Чигорак, Борисоглебский городской округ, Воронежская область, Россия"),
+        });
+        var handler = new StubHttpMessageHandler((_, callNumber) =>
+        {
+            var payload = callNumber is 3 or 4 ? streetJson : "[]";
+            return Task.FromResult(StubHttpMessageHandler.JsonResponse(payload));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(
+            CreateQuery(
+                "397150, Воронежская обл., Борисоглебский р-н, с. Чигорак, " +
+                "ул. Центральная, д. 3, к. 2"),
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("410", result.ProviderPlaceId);
+        Assert.Equal(51.4361128, result.Latitude);
+        Assert.Equal(42.1401431, result.Longitude);
+        Assert.Equal(GeocodePrecision.Street, result.Precision);
+
+        var queries = handler.RequestUris
+            .Select(uri => QueryHelpers.ParseQuery(uri.Query)["q"].ToString())
+            .ToArray();
+        Assert.Equal(
+            [
+                "Центральная улица, 3, Чигорак, Борисоглебский район, Воронежская область, 397150, Россия",
+                "Центральная улица, Чигорак, Борисоглебский район, Воронежская область, 397150, Россия",
+                "Центральная улица, 3, Чигорак, Воронежская область, 397150, Россия",
+                "Центральная улица, Чигорак, Воронежская область, 397150, Россия",
+            ],
+            queries);
+    }
+
+    [Fact]
     public async Task Geocode_caches_successful_result()
     {
         var responseJson = JsonSerializer.Serialize(new[]
