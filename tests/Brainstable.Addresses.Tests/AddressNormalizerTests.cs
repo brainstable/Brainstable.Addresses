@@ -183,6 +183,30 @@ public sealed class AddressNormalizerTests
     }
 
     [Fact]
+    public void Normalize_prefers_explicit_locality_and_does_not_invent_second_city()
+    {
+        var result = _normalizer.Normalize(
+            "******, Г.МОСКВА, Е-621, УЛ.ОРЕНБУРГСКАЯ, Д.20, К.2, КВ.122");
+
+        Assert.Equal(
+            "Россия, г. Москва, ул. Оренбургская, д. 20, корп. 2, кв. 122, ******, Е-621",
+            result.NormalizedAddress);
+        Assert.Equal("г. Москва", result.Components.Locality);
+        Assert.Equal("ул. Оренбургская", result.Components.Street);
+        Assert.Equal("д. 20", result.Components.House);
+        Assert.Equal("корп. 2", result.Components.Building);
+        Assert.Equal("кв. 122", result.Components.Apartment);
+        Assert.Equal(["******", "Е-621"], result.Components.Unclassified);
+        Assert.Equal(
+            ["UNCLASSIFIED_PART", "UNCLASSIFIED_PART"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+        Assert.DoesNotContain(
+            "LOCALITY_TYPE_ASSUMED",
+            result.Warnings.Select(warning => warning.Code));
+        Assert.DoesNotContain("г. ******", result.NormalizedAddress, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Normalize_combines_multiple_buildings()
     {
         var result = _normalizer.Normalize("г. Москва, ул. Тверская, д. 7, корп. 1, стр. 2");

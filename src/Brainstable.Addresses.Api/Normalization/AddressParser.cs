@@ -397,6 +397,18 @@ internal static class AddressParser
 
             if (!hasLocality)
             {
+                var explicitLocalityAhead = candidates
+                    .Skip(index + 1)
+                    .Any(candidate => candidate.Part?.Kind == AddressPartKind.Locality);
+
+                if (explicitLocalityAhead)
+                {
+                    // Явно типизированный населённый пункт важнее: необъявленный фрагмент
+                    // перед ним не должен превращаться во второй город.
+                    result.Add(UnclassifiedPart(text));
+                    continue;
+                }
+
                 if (hasStreet)
                 {
                     result.Add(new AddressPart(
@@ -434,7 +446,8 @@ internal static class AddressParser
                     var nextText = TextNormalizer.CleanFragment(next.UntypedText);
                     if (nextText.Length == 0 ||
                         TextNormalizer.IsPostalCode(nextText) ||
-                        TextNormalizer.IsLikelyExtra(nextText))
+                        TextNormalizer.IsLikelyExtra(nextText) ||
+                        TextNormalizer.LooksLikeCodeFragment(nextText))
                     {
                         continue;
                     }
