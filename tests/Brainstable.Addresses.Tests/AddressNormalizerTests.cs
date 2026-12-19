@@ -183,27 +183,42 @@ public sealed class AddressNormalizerTests
     }
 
     [Fact]
-    public void Normalize_prefers_explicit_locality_and_does_not_invent_second_city()
+    public void Normalize_discards_asterisks_and_does_not_invent_second_city()
     {
         var result = _normalizer.Normalize(
             "******, Г.МОСКВА, Е-621, УЛ.ОРЕНБУРГСКАЯ, Д.20, К.2, КВ.122");
 
         Assert.Equal(
-            "Россия, г. Москва, ул. Оренбургская, д. 20, корп. 2, кв. 122, ******, Е-621",
+            "Россия, г. Москва, ул. Оренбургская, д. 20, корп. 2, кв. 122, Е-621",
             result.NormalizedAddress);
         Assert.Equal("г. Москва", result.Components.Locality);
         Assert.Equal("ул. Оренбургская", result.Components.Street);
         Assert.Equal("д. 20", result.Components.House);
         Assert.Equal("корп. 2", result.Components.Building);
         Assert.Equal("кв. 122", result.Components.Apartment);
-        Assert.Equal(["******", "Е-621"], result.Components.Unclassified);
+        Assert.Equal(["Е-621"], result.Components.Unclassified);
         Assert.Equal(
-            ["UNCLASSIFIED_PART", "UNCLASSIFIED_PART"],
+            ["UNCLASSIFIED_PART"],
             result.Warnings.Select(warning => warning.Code).ToArray());
         Assert.DoesNotContain(
             "LOCALITY_TYPE_ASSUMED",
             result.Warnings.Select(warning => warning.Code));
-        Assert.DoesNotContain("г. ******", result.NormalizedAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain("*", result.NormalizedAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain("*", result.Components.Locality!, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            result.Components.Unclassified,
+            part => part.Contains('*'));
+    }
+
+    [Fact]
+    public void Normalize_discards_asterisk_only_fragments_without_warnings()
+    {
+        var result = _normalizer.Normalize("г. Москва, ***, ул. Щепкина, д. 47, к. 17");
+
+        Assert.Equal("Россия, г. Москва, ул. Щепкина, д. 47, корп. 17", result.NormalizedAddress);
+        Assert.Equal("ул. Щепкина", result.Components.Street);
+        Assert.Empty(result.Components.Unclassified);
+        Assert.Empty(result.Warnings);
     }
 
     [Fact]
@@ -228,6 +243,7 @@ public sealed class AddressNormalizerTests
     [Theory]
     [InlineData("ыыы")]
     [InlineData("123456")]
+    [InlineData("******")]
     public void Normalize_throws_422_when_address_is_not_recognized(string input)
     {
         var exception = Assert.Throws<ApiException>(() => _normalizer.Normalize(input));

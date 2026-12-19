@@ -251,7 +251,8 @@ internal static class TextNormalizer
 
         foreach (var character in normalized)
         {
-            if (character is '\u00AD' or '\u200B' or '\uFEFF')
+            // Звёздочки — служебный мусор из внешних выгрузок, в адресе они не значимы.
+            if (character is '\u00AD' or '\u200B' or '\uFEFF' or '*')
             {
                 continue;
             }
