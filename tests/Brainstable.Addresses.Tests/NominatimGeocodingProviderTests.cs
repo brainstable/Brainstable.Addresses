@@ -1,0 +1,434 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Brainstable.Addresses.Contracts;
+using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Normalization;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Brainstable.Addresses.Tests;
+
+public sealed class NominatimGeocodingProviderTests
+{
+    [Fact]
+    public async Task Geocode_builds_expanded_query_and_selects_matching_house()
+    {
+        var responseJson = JsonSerializer.Serialize(new[]
+        {
+            Place(100, "55.0", "37.0", "house",
+                new Dictionary<string, string>
+                {
+                    ["house_number"] = "14",
+                    ["road"] = "Тверская улица",
+                    ["city"] = "Москва",
+                },
+                "14, Тверская улица, Москва"),
+            Place(200, "55.7583389", "37.6110096", "house",
+                new Dictionary<string, string>
+                {
+                    ["house_number"] = "7",
+                    ["road"] = "Тверская улица",
+                    ["city"] = "Москва",
+                },
+                "Центральный телеграф, 7, Тверская улица, Москва"),
+        });
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(responseJson));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(
+            CreateQuery("г Москва, ул Тверская, д 7"),
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("200", result.ProviderPlaceId);
+        Assert.Equal(55.7583389, result.Latitude);
+        Assert.Equal(37.6110096, result.Longitude);
+        Assert.Equal(GeocodePrecision.House, result.Precision);
+        Assert.Equal("nominatim", result.Provider);
+        Assert.Equal("Центральный телеграф, 7, Тверская улица, Москва", result.MatchedAddress);
+
+        var requestUri = Assert.Single(handler.RequestUris);
+        var query = QueryHelpers.ParseQuery(requestUri.Query);
+        Assert.Equal("Тверская улица, 7, Москва, Россия", query["q"].ToString());
+        Assert.Equal("jsonv2", query["format"].ToString());
+        Assert.Equal("1", query["addressdetails"].ToString());
+        Assert.Equal("5", query["limit"].ToString());
+        Assert.Equal("ru", query["accept-language"].ToString());
+        Assert.Equal("ru", query["countrycodes"].ToString());
+        Assert.False(query.ContainsKey("email"));
+    }
+
+    [Fact]
+    public async Task Geocode_adds_contact_email_to_query_when_configured()
+    {
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse("[]"));
+        var provider = CreateProvider(handler, options => options.ContactEmail = "dev@example.test");
+
+        var result = await provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None);
+
+        Assert.Null(result);
+        var query = QueryHelpers.ParseQuery(Assert.Single(handler.RequestUris).Query);
+        Assert.Equal("dev@example.test", query["email"].ToString());
+    }
+
+    [Fact]
+    public async Task Geocode_falls_back_to_street_when_requested_house_is_not_found()
+    {
+        var handler = new StubHttpMessageHandler((_, callNumber) =>
+        {
+            var payload = callNumber == 1
+                ? JsonSerializer.Serialize(new[]
+                {
+                    Place(100, "55.77", "37.59", "house",
+                        new Dictionary<string, string>
+                        {
+                            ["house_number"] = "14",
+                            ["road"] = "Тверская улица",
+                            ["city"] = "Москва",
+                        }),
+                })
+                : JsonSerializer.Serialize(new[]
+                {
+                    Place(300, "55.7603529", "37.6108684", "road",
+                        new Dictionary<string, string>
+                        {
+                            ["road"] = "Тверская улица",
+                            ["city"] = "Москва",
+                        },
+                        type: "primary",
+                        displayName: "Тверская улица, Москва"),
+                });
+
+            return Task.FromResult(StubHttpMessageHandler.JsonResponse(payload));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(
+            CreateQuery("г. Москва, ул. Тверская, д. 10"),
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("300", result.ProviderPlaceId);
+        Assert.Equal(GeocodePrecision.Street, result.Precision);
+        Assert.Equal(2, handler.RequestUris.Count);
+        Assert.Equal(
+            "Тверская улица, 10, Москва, Россия",
+            QueryHelpers.ParseQuery(handler.RequestUris[0].Query)["q"].ToString());
+        Assert.Equal(
+            "Тверская улица, Москва, Россия",
+            QueryHelpers.ParseQuery(handler.RequestUris[1].Query)["q"].ToString());
+    }
+
+    [Fact]
+    public async Task Fallback_selects_result_whose_road_matches_requested_street()
+    {
+        var handler = new StubHttpMessageHandler((_, callNumber) =>
+        {
+            var payload = callNumber == 1
+                ? JsonSerializer.Serialize(new[]
+                {
+                    Place(100, "55.77", "37.59", "house",
+                        new Dictionary<string, string>
+                        {
+                            ["house_number"] = "14",
+                            ["road"] = "Тверская улица",
+                        }),
+                })
+                : JsonSerializer.Serialize(new[]
+                {
+                    Place(350, "55.7796332", "37.6317532", "station",
+                        new Dictionary<string, string>
+                        {
+                            ["road"] = "улица Гиляровского",
+                            ["city"] = "Москва",
+                        },
+                        type: "station",
+                        displayName: "Проспект Мира, метро"),
+                    Place(360, "55.8130107", "37.6377761", "primary",
+                        new Dictionary<string, string>
+                        {
+                            ["road"] = "проспект Мира",
+                            ["city"] = "Москва",
+                        },
+                        type: "primary",
+                        displayName: "проспект Мира, Москва"),
+                });
+
+            return Task.FromResult(StubHttpMessageHandler.JsonResponse(payload));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(
+            CreateQuery("г. Москва, проспект Мира, д. 10"),
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("360", result.ProviderPlaceId);
+        Assert.Equal(55.8130107, result.Latitude);
+        Assert.Equal(GeocodePrecision.Street, result.Precision);
+    }
+
+    [Fact]
+    public async Task Geocode_caches_successful_result()
+    {
+        var responseJson = JsonSerializer.Serialize(new[]
+        {
+            Place(400, "55.7603529", "37.6108684", "primary",
+                new Dictionary<string, string>
+                {
+                    ["road"] = "Тверская улица",
+                    ["city"] = "Москва",
+                },
+                type: "primary"),
+        });
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(responseJson));
+        var provider = CreateProvider(handler);
+        var query = CreateQuery("г. Москва, ул. Тверская");
+
+        var first = await provider.GeocodeAsync(query, CancellationToken.None);
+        var second = await provider.GeocodeAsync(query, CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal("400", first.ProviderPlaceId);
+        Assert.Equal(first.Latitude, second.Latitude);
+        Assert.Equal(first.Longitude, second.Longitude);
+        Assert.Single(handler.RequestUris);
+    }
+
+    [Fact]
+    public async Task Geocode_returns_null_when_provider_returns_no_places()
+    {
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse("[]"));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Single(handler.RequestUris);
+    }
+
+    [Fact]
+    public async Task Geocode_returns_null_when_coordinates_are_invalid()
+    {
+        var payload = JsonSerializer.Serialize(new[]
+        {
+            Place(500, "not-a-number", "37.6", "city",
+                new Dictionary<string, string> { ["city"] = "Москва" }),
+        });
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(payload));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task DeterminePrecision_maps_nominatim_types()
+    {
+        var cases = new (Dictionary<string, object?> Place, GeocodePrecision Expected)[]
+        {
+            (Place(1, "55.7", "37.6", "house", new() { ["house_number"] = "7" }), GeocodePrecision.House),
+            (Place(2, "55.7", "37.6", "primary", new() { ["road"] = "Тверская улица" }, type: "primary"), GeocodePrecision.Street),
+            (Place(3, "55.7", "37.6", "city", new() { ["city"] = "Москва" }, type: "city"), GeocodePrecision.Locality),
+            (Place(4, "55.7", "37.6", "suburb", new() { ["suburb"] = "Тверской район" }, type: "suburb"), GeocodePrecision.District),
+            (Place(5, "55.7", "37.6", "state", new() { ["state"] = "Московская область" }, type: "state"), GeocodePrecision.Region),
+            (Place(6, "55.7", "37.6", "country", new() { ["country"] = "Россия" }, type: "country"), GeocodePrecision.Country),
+            (Place(7, "55.7", "37.6", "unknown", new(), type: "unknown"), GeocodePrecision.Unknown),
+        };
+
+        foreach (var (place, expected) in cases)
+        {
+            var handler = new StubHttpMessageHandler(_ =>
+                StubHttpMessageHandler.JsonResponse(JsonSerializer.Serialize(new[] { place })));
+            var provider = CreateProvider(handler);
+
+            var result = await provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None);
+
+            Assert.NotNull(result);
+            Assert.Equal(expected, result.Precision);
+        }
+    }
+
+    [Fact]
+    public async Task Geocode_maps_429_to_busy_error_with_retry_after()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = StubHttpMessageHandler.JsonResponse("[]", HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(2));
+            return response;
+        });
+        var provider = CreateProvider(handler);
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None));
+
+        Assert.Equal(503, exception.StatusCode);
+        Assert.Equal("GEOCODING_BUSY", exception.Code);
+        Assert.Equal(TimeSpan.FromSeconds(2), exception.RetryAfter);
+    }
+
+    [Fact]
+    public async Task Geocode_maps_upstream_http_error_to_502()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            StubHttpMessageHandler.JsonResponse("error", HttpStatusCode.InternalServerError));
+        var provider = CreateProvider(handler);
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None));
+
+        Assert.Equal(502, exception.StatusCode);
+        Assert.Equal("GEOCODING_PROVIDER_ERROR", exception.Code);
+        Assert.Contains("500", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Geocode_maps_invalid_json_to_502()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            StubHttpMessageHandler.JsonResponse("{not-json"));
+        var provider = CreateProvider(handler);
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None));
+
+        Assert.Equal(502, exception.StatusCode);
+        Assert.Equal("GEOCODING_PROVIDER_ERROR", exception.Code);
+    }
+
+    [Fact]
+    public async Task Geocode_maps_network_error_to_503()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromException<HttpResponseMessage>(new HttpRequestException("network is down")));
+        var provider = CreateProvider(handler);
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None));
+
+        Assert.Equal(503, exception.StatusCode);
+        Assert.Equal("GEOCODING_UNAVAILABLE", exception.Code);
+        Assert.IsType<HttpRequestException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Geocode_maps_timeout_to_504()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromException<HttpResponseMessage>(new TaskCanceledException("timeout")));
+        var provider = CreateProvider(handler);
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), CancellationToken.None));
+
+        Assert.Equal(504, exception.StatusCode);
+        Assert.Equal("GEOCODING_TIMEOUT", exception.Code);
+    }
+
+    [Fact]
+    public async Task Geocode_rethrows_caller_cancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromException<HttpResponseMessage>(new OperationCanceledException(cancellation.Token)));
+        var provider = CreateProvider(handler);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            provider.GeocodeAsync(CreateQuery("г. Москва"), cancellation.Token));
+    }
+
+    [Fact]
+    public async Task Rate_limiter_waits_between_consecutive_requests()
+    {
+        var options = Options.Create(new GeocodingOptions { MinRequestIntervalMilliseconds = 100 });
+        using var limiter = new NominatimRateLimiter(options, TimeProvider.System);
+        var stopwatch = Stopwatch.StartNew();
+
+        await limiter.WaitAsync(CancellationToken.None);
+        await limiter.WaitAsync(CancellationToken.None);
+        await limiter.WaitAsync(CancellationToken.None);
+
+        stopwatch.Stop();
+        Assert.True(
+            stopwatch.Elapsed >= TimeSpan.FromMilliseconds(170),
+            $"Три запроса должны занимать не менее двух интервалов, фактически: {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task Rate_limiter_respects_cancellation_while_waiting()
+    {
+        var options = Options.Create(new GeocodingOptions { MinRequestIntervalMilliseconds = 3000 });
+        using var limiter = new NominatimRateLimiter(options, TimeProvider.System);
+        await limiter.WaitAsync(CancellationToken.None);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => limiter.WaitAsync(cancellation.Token));
+    }
+
+    private static NominatimGeocodingProvider CreateProvider(
+        StubHttpMessageHandler handler,
+        Action<GeocodingOptions>? configureOptions = null)
+    {
+        var options = new GeocodingOptions
+        {
+            BaseUrl = "https://nominatim.test/",
+            UserAgent = "Brainstable.Addresses.Tests/1.0",
+            Language = "ru",
+            CountryCodes = "ru",
+            TimeoutSeconds = 5,
+            MinRequestIntervalMilliseconds = 0,
+            CacheTtlMinutes = 60,
+        };
+        configureOptions?.Invoke(options);
+
+        var wrappedOptions = Options.Create(options);
+        var client = new HttpClient(handler);
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var limiter = new NominatimRateLimiter(wrappedOptions, TimeProvider.System);
+
+        return new NominatimGeocodingProvider(
+            client,
+            wrappedOptions,
+            limiter,
+            cache,
+            NullLogger<NominatimGeocodingProvider>.Instance);
+    }
+
+    private static GeocodingQuery CreateQuery(string address)
+    {
+        var normalized = new AddressNormalizer().Normalize(address);
+        return new GeocodingQuery
+        {
+            NormalizedAddress = normalized.NormalizedAddress,
+            Components = normalized.Components,
+        };
+    }
+
+    private static Dictionary<string, object?> Place(
+        long placeId,
+        string latitude,
+        string longitude,
+        string addressType,
+        Dictionary<string, string> address,
+        string displayName = "Тестовый адрес",
+        string? type = null) =>
+        new()
+        {
+            ["place_id"] = placeId,
+            ["lat"] = latitude,
+            ["lon"] = longitude,
+            ["display_name"] = displayName,
+            ["addresstype"] = addressType,
+            ["type"] = type ?? addressType,
+            ["address"] = address,
+        };
+}

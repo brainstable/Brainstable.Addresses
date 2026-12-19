@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="src/Brainstable.Addresses.Api/Brainstable.Addresses.Api.csproj" />
+  <Project Path="tests/Brainstable.Addresses.Tests/Brainstable.Addresses.Tests.csproj" />
 </Solution>

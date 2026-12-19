@@ -1,0 +1,186 @@
+using Brainstable.Addresses.Contracts;
+using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.Normalization;
+
+namespace Brainstable.Addresses.Tests;
+
+public sealed class AddressNormalizerTests
+{
+    private readonly AddressNormalizer _normalizer = new();
+
+    [Theory]
+    [InlineData("г Москва, ул Тверская, д 7, кв 12", "Россия, г. Москва, ул. Тверская, д. 7, кв. 12")]
+    [InlineData("г.Москва,ул.Тверская,д.7", "Россия, г. Москва, ул. Тверская, д. 7")]
+    [InlineData(
+        "московская обл., г. Химки, ул. Победы, д. 1, к. 2, офис 3",
+        "Россия, Московская обл., г. Химки, ул. Победы, д. 1, корп. 2, оф. 3")]
+    [InlineData("Москва, Тверская, 7", "Россия, г. Москва, ул. Тверская, д. 7")]
+    [InlineData("Тверская улица, 7", "Россия, ул. Тверская, д. 7")]
+    [InlineData(
+        "Татарстан респ., г. Казань, улица Баумана, 5",
+        "Россия, Республика Татарстан, г. Казань, ул. Баумана, д. 5")]
+    [InlineData(
+        "Ханты-Мансийский автономный округ — Югра, г. Сургут, ул. Ленина, д. 1",
+        "Россия, Ханты-Мансийский автономный округ - Югра, г. Сургут, ул. Ленина, д. 1")]
+    [InlineData(
+        "191186, Россия, г. Санкт-Петербург, Невский проспект, 28",
+        "191186, Россия, г. Санкт-Петербург, пр-кт Невский, д. 28")]
+    [InlineData(
+        "г. Москва, ул. Тверская, д. 7a, стр. 1, этаж 3",
+        "Россия, г. Москва, ул. Тверская, д. 7А, стр. 1, этаж 3")]
+    [InlineData(
+        "г. Москва, ул. Тверская, д. 7, корп. 1, стр. 2",
+        "Россия, г. Москва, ул. Тверская, д. 7, корп. 1, стр. 2")]
+    [InlineData("Г МОСКВА, УЛ ТВЕРСКАЯ, Д 7", "Россия, г. Москва, ул. Тверская, д. 7")]
+    [InlineData(
+        "г. ростов-на-дону, ул. большая садовая, д. 1",
+        "Россия, г. Ростов-на-Дону, ул. Большая Садовая, д. 1")]
+    [InlineData("Казань, улица Баумана, 5", "Россия, г. Казань, ул. Баумана, д. 5")]
+    [InlineData("Химки, Победы, 1", "Россия, г. Химки, ул. Победы, д. 1")]
+    [InlineData("г Москва ул Тверская д 7 кв 12", "Россия, г. Москва, ул. Тверская, д. 7, кв. 12")]
+    [InlineData("Тверская улица 7", "Россия, ул. Тверская, д. 7")]
+    [InlineData("г. Москва, ул. 8 марта, д. 7", "Россия, г. Москва, ул. 8 Марта, д. 7")]
+    [InlineData("г. Москва, ул. 1905 года, д. 1", "Россия, г. Москва, ул. 1905 года, д. 1")]
+    [InlineData(
+        "Московская обл., д. Ивановка, ул. Центральная, д. 1",
+        "Россия, Московская обл., д. Ивановка, ул. Центральная, д. 1")]
+    [InlineData("Московская область", "Россия, Московская обл.")]
+    [InlineData("Москва", "Россия, г. Москва")]
+    [InlineData(
+        "Краснодарский край, г. Сочи, ул. Навагинская, д. 9",
+        "Россия, Краснодарский край, г. Сочи, ул. Навагинская, д. 9")]
+    [InlineData(
+        "Московская обл., Одинцовский район, г. Одинцово, ул. Маршала Жукова, д. 5",
+        "Россия, Московская обл., Одинцовский р-н, г. Одинцово, ул. Маршала Жукова, д. 5")]
+    [InlineData(
+        "Республика Саха (Якутия), г. Якутск, ул. Ленина, д. 1",
+        "Россия, Республика Саха (Якутия), г. Якутск, ул. Ленина, д. 1")]
+    [InlineData(
+        "г. Москва, ул. Тверская, д. 7/9, кв. 12",
+        "Россия, г. Москва, ул. Тверская, д. 7/9, кв. 12")]
+    [InlineData(
+        "г. Москва, ул. Тверская, д. 7 а",
+        "Россия, г. Москва, ул. Тверская, д. 7А")]
+    [InlineData(
+        "г. Москва, ул. Тверская, д. 7, подъезд 2, кв. 5",
+        "Россия, г. Москва, ул. Тверская, д. 7, кв. 5, подъезд 2")]
+    public void Normalize_returns_expected_canonical_address(string input, string expected)
+    {
+        var result = _normalizer.Normalize(input);
+
+        Assert.Equal(expected, result.NormalizedAddress);
+    }
+
+    [Fact]
+    public void Normalize_fills_all_components_and_trims_original_address()
+    {
+        const string input = "  г Москва, ул Тверская, д 7, кв 12  ";
+
+        var result = _normalizer.Normalize(input);
+
+        Assert.Equal(input.Trim(), result.OriginalAddress);
+        Assert.Equal("Россия, г. Москва, ул. Тверская, д. 7, кв. 12", result.NormalizedAddress);
+        Assert.Equal("г. Москва", result.Components.Locality);
+        Assert.Equal("ул. Тверская", result.Components.Street);
+        Assert.Equal("д. 7", result.Components.House);
+        Assert.Equal("кв. 12", result.Components.Apartment);
+        Assert.Equal("Россия", result.Components.Country);
+        Assert.Null(result.Components.PostalCode);
+        Assert.Null(result.Components.Region);
+        Assert.Null(result.Components.District);
+        Assert.Null(result.Components.Building);
+        Assert.Empty(result.Components.Unclassified);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
+    public void Normalize_adds_warnings_for_assumed_street_and_house_types()
+    {
+        var result = _normalizer.Normalize("Москва, Тверская, 7");
+
+        Assert.Equal("г. Москва", result.Components.Locality);
+        Assert.Equal("ул. Тверская", result.Components.Street);
+        Assert.Equal("д. 7", result.Components.House);
+        Assert.Equal(
+            ["STREET_TYPE_ASSUMED", "HOUSE_TYPE_ASSUMED"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+        Assert.All(result.Warnings, warning => Assert.False(string.IsNullOrWhiteSpace(warning.Message)));
+    }
+
+    [Fact]
+    public void Normalize_adds_incomplete_address_warning_without_locality_or_region()
+    {
+        var result = _normalizer.Normalize("Тверская улица, 7");
+
+        Assert.Null(result.Components.Locality);
+        Assert.Null(result.Components.Region);
+        Assert.Equal("ул. Тверская", result.Components.Street);
+        Assert.Equal(
+            ["HOUSE_TYPE_ASSUMED", "INCOMPLETE_ADDRESS"],
+            result.Warnings.Select(warning => warning.Code).ToArray());
+    }
+
+    [Fact]
+    public void Normalize_preserves_unclassified_parts_and_adds_warning()
+    {
+        var result = _normalizer.Normalize("г. Москва, ул. Тверская, д. 7, этаж 3");
+
+        Assert.Equal("Россия, г. Москва, ул. Тверская, д. 7, этаж 3", result.NormalizedAddress);
+        Assert.Equal(["этаж 3"], result.Components.Unclassified);
+        var warning = Assert.Single(result.Warnings);
+        Assert.Equal("UNCLASSIFIED_PART", warning.Code);
+        Assert.Contains("этаж 3", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Normalize_combines_multiple_buildings()
+    {
+        var result = _normalizer.Normalize("г. Москва, ул. Тверская, д. 7, корп. 1, стр. 2");
+
+        Assert.Equal("корп. 1, стр. 2", result.Components.Building);
+        Assert.Contains("корп. 1, стр. 2", result.NormalizedAddress, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Normalize_recognizes_city_without_type()
+    {
+        var result = _normalizer.Normalize("Казань");
+
+        Assert.Equal("Россия, г. Казань", result.NormalizedAddress);
+        Assert.Equal("г. Казань", result.Components.Locality);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
+    [InlineData("ыыы")]
+    [InlineData("123456")]
+    public void Normalize_throws_422_when_address_is_not_recognized(string input)
+    {
+        var exception = Assert.Throws<ApiException>(() => _normalizer.Normalize(input));
+
+        Assert.Equal(422, exception.StatusCode);
+        Assert.Equal("ADDRESS_NOT_RECOGNIZED", exception.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Normalize_throws_400_for_blank_address(string input)
+    {
+        var exception = Assert.Throws<ApiException>(() => _normalizer.Normalize(input));
+
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Equal("INVALID_ADDRESS", exception.Code);
+    }
+
+    [Fact]
+    public void Normalize_throws_400_when_address_is_too_long()
+    {
+        var input = new string('а', AddressLimits.MaxLength + 1);
+
+        var exception = Assert.Throws<ApiException>(() => _normalizer.Normalize(input));
+
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Equal("INVALID_ADDRESS", exception.Code);
+    }
+}

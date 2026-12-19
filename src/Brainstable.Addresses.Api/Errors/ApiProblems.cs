@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Brainstable.Addresses.Errors;
@@ -7,6 +8,8 @@ namespace Brainstable.Addresses.Errors;
 public static class ApiProblems
 {
     public const string ContentType = "application/problem+json";
+
+    private static readonly JsonSerializerOptions ProblemJsonOptions = new(JsonSerializerDefaults.Web);
 
     public static ProblemDetails Create(
         HttpContext context,
@@ -45,14 +48,17 @@ public static class ApiProblems
         return problem;
     }
 
-    public static ObjectResult ToProblemResult(this ProblemDetails problem)
+    public static ContentResult ToProblemResult(this ProblemDetails problem)
     {
-        var result = new ObjectResult(problem)
+        var status = problem.Status ?? StatusCodes.Status500InternalServerError;
+        var payload = JsonSerializer.Serialize(problem, problem.GetType(), ProblemJsonOptions);
+
+        return new ContentResult
         {
-            StatusCode = problem.Status,
+            Content = payload,
+            ContentType = $"{ContentType}; charset=utf-8",
+            StatusCode = status,
         };
-        result.ContentTypes.Add(ContentType);
-        return result;
     }
 
     private static string GetTraceId(HttpContext context) =>
