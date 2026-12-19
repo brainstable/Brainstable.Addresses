@@ -97,6 +97,8 @@ if (geocodingOptions.BaseUrl.Contains("nominatim.openstreetmap.org", StringCompa
 }
 
 app.UseExceptionHandler();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 app.MapOpenApi();
 app.MapScalarApiReference("/docs", options =>

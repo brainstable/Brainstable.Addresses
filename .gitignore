@@ -20,6 +20,9 @@ coverage/
 appsettings.*.local.json
 secrets.json
 
+# Сборка веб-интерфейса, которая раздаётся API
+src/Brainstable.Addresses.Api/wwwroot/
+
 # Прочее
 *.log
 *.tmp

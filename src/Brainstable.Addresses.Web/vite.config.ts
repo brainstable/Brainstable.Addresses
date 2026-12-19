@@ -33,6 +33,11 @@ export default defineConfig(({ mode }) => {
         'sweety-map': path.join(sweetyRoot, 'src/index.js'),
       },
     },
+    build: {
+      // Собранный SPA раздаётся самим ASP.NET Core API из wwwroot.
+      outDir: path.resolve(projectRoot, '../Brainstable.Addresses.Api/wwwroot'),
+      emptyOutDir: true,
+    },
     server: {
       port: 5173,
       strictPort: true,
@@ -49,6 +54,8 @@ export default defineConfig(({ mode }) => {
       setupFiles: ['./src/test/setup.ts'],
       css: true,
       restoreMocks: true,
+      include: ['src/**/*.{test,spec}.{ts,tsx}'],
+      exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     },
   }
 })
