@@ -1,7 +1,8 @@
-import { Check } from 'lucide-react'
+import { Check, Landmark } from 'lucide-react'
 import type { ViewResult } from '../types/view'
 import { ComponentsGrid } from './ComponentsGrid'
 import { CopyButton } from './CopyButton'
+import { GarMatchCard } from './GarMatchCard'
 import { WarningsList } from './WarningsList'
 
 interface AddressResultProps {
@@ -11,6 +12,7 @@ interface AddressResultProps {
 export function AddressResult({ result }: AddressResultProps) {
   const { response, kind } = result
   const isGeocoded = kind === 'geocode'
+  const isGar = kind === 'gar'
 
   return (
     <article className="card result-card" aria-labelledby="result-heading">
@@ -18,14 +20,26 @@ export function AddressResult({ result }: AddressResultProps) {
         <div>
           <p className="section-eyebrow">
             <span className="eyebrow-index">01</span>
-            {isGeocoded ? 'Адрес и координаты' : 'Результат нормализации'}
+            {isGeocoded
+              ? 'Адрес и координаты'
+              : isGar
+                ? 'Проверка по ГАР/ФИАС'
+                : 'Результат нормализации'}
           </p>
           <h2 id="result-heading">
-            {isGeocoded ? 'Адрес найден' : 'Адрес приведён к стандарту'}
+            {isGeocoded
+              ? 'Адрес найден'
+              : isGar
+                ? 'Проверка по ГАР завершена'
+                : 'Адрес приведён к стандарту'}
           </h2>
         </div>
-        <span className="success-mark" aria-hidden="true">
-          <Check size={19} strokeWidth={2.6} />
+        <span className="success-mark" data-kind={kind} aria-hidden="true">
+          {isGar ? (
+            <Landmark size={19} strokeWidth={2.2} />
+          ) : (
+            <Check size={19} strokeWidth={2.6} />
+          )}
         </span>
       </header>
 
@@ -44,6 +58,8 @@ export function AddressResult({ result }: AddressResultProps) {
       </div>
 
       <WarningsList warnings={response.warnings} />
+
+      {result.kind === 'gar' && <GarMatchCard gar={result.response.gar} />}
 
       <section className="components-section" aria-labelledby="components-heading">
         <h3 id="components-heading">Из чего состоит адрес</h3>

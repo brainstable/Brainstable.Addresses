@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { geocodeFixture, warningNormalizeFixture } from '../src/test/fixtures'
+import { garFixture, geocodeFixture, warningNormalizeFixture } from '../src/test/fixtures'
 
 const ONE_PIXEL_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X8Q5WQAAAABJRU5ErkJggg==',
@@ -21,15 +21,21 @@ type AddressHandler = (request: AddressRequest, attempt: number) => MockResult
 interface BackendMock {
   normalizeRequests: AddressRequest[]
   geocodeRequests: AddressRequest[]
+  garRequests: AddressRequest[]
 }
 
 async function mockBackend(
   page: Page,
-  handlers: { normalize?: AddressHandler; geocode?: AddressHandler } = {},
+  handlers: {
+    normalize?: AddressHandler
+    geocode?: AddressHandler
+    gar?: AddressHandler
+  } = {},
 ): Promise<BackendMock> {
   const calls: BackendMock = {
     normalizeRequests: [],
     geocodeRequests: [],
+    garRequests: [],
   }
 
   await page.route('**/tile.openstreetmap.org/**', async (route) => {
@@ -73,6 +79,16 @@ async function mockBackend(
       return
     }
 
+    if (url.pathname.endsWith('/gar/match')) {
+      calls.garRequests.push(payload)
+      const result = handlers.gar?.(payload, calls.garRequests.length) ?? {
+        status: 200,
+        body: garFixture,
+      }
+      await fulfillResult(route, result)
+      return
+    }
+
     await route.fulfill({ status: 404, body: 'Not found' })
   })
 
@@ -99,6 +115,7 @@ test('главная страница показывает форму, пуст�
   await expect(page.getByLabel('Адрес', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Найти координаты', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Нормализовать', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Проверить в ГАР', exact: true })).toBeEnabled()
   await expect(
     page.getByRole('heading', { name: 'Разберём адрес по составляющим' }),
   ).toBeVisible()
@@ -181,6 +198,43 @@ test('нормализует адрес, показывает предупреж
   )
 })
 
+test('проверяет адрес по ГАР, показывает GUID и сохраняет запись истории', async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  await page.getByLabel('Адрес', { exact: true }).fill('г Москва, ул Тверская, д 7')
+  await page.getByRole('button', { name: 'Проверить в ГАР', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Проверка по ГАР завершена' })).toBeVisible()
+  await expect(page.locator('.gar-card')).toContainText('Подтверждено в ГАР')
+  await expect(page.locator('.gar-guid code')).toHaveText(
+    'cb983f95-4865-4320-bba0-ab6edc396ba5',
+  )
+  await expect(page.locator('.gar-hierarchy')).toContainText('улица Тверская')
+  await expect(page.locator('.address-map.sweety-container')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeVisible()
+
+  expect(calls.garRequests).toEqual([{ address: 'г Москва, ул Тверская, д 7' }])
+  expect(calls.geocodeRequests).toEqual([])
+
+  const history = page.getByRole('region', { name: 'Недавние запросы' })
+  await expect(history.getByText('ГАР', { exact: true })).toBeVisible()
+  await expect(history.getByText('ГАР: подтверждён', { exact: true })).toBeVisible()
+
+  await page.reload()
+  await page
+    .getByRole('button', {
+      name: 'Открыть сохранённый результат для адреса: г Москва, ул Тверская, д 7',
+    })
+    .click()
+
+  await expect(page.getByRole('heading', { name: 'Проверка по ГАР завершена' })).toBeVisible()
+  await expect(page.locator('.gar-guid code')).toHaveText(
+    'cb983f95-4865-4320-bba0-ab6edc396ba5',
+  )
+  expect(calls.garRequests).toHaveLength(1)
+})
+
 test('показывает ошибку точности и успешно повторяет запрос', async ({ page }) => {
   const calls = await mockBackend(page, {
     geocode: (_request, attempt) =>
@@ -256,4 +310,19 @@ test('мобильная версия не создаёт горизонталь
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0)
   await expect(page.locator('.workspace')).toBeInViewport()
+})
+
+test('карточка ГАР на мобильной версии не создаёт горизонтальную прокрутку', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockBackend(page)
+  await page.goto('/')
+
+  await page.getByLabel('Адрес', { exact: true }).fill('г Москва, ул Тверская, д 7')
+  await page.getByRole('button', { name: 'Проверить в ГАР', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Проверка по ГАР завершена' })).toBeVisible()
+  await expect(page.locator('.gar-guid code')).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0)
 })

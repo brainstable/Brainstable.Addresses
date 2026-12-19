@@ -3,6 +3,7 @@ import {
   ChevronDown,
   CircleAlert,
   Info,
+  Landmark,
   LoaderCircle,
   LocateFixed,
   MapPin,
@@ -25,6 +26,7 @@ interface AddressFormProps {
   onMinPrecisionChange: (value: MinPrecisionOption) => void
   onNormalize: () => void
   onGeocode: () => void
+  onGarMatch: () => void
   loadingAction: RequestAction | null
   validationError: string | null
   inputRef: RefObject<HTMLInputElement | null>
@@ -37,6 +39,7 @@ export function AddressForm({
   onMinPrecisionChange,
   onNormalize,
   onGeocode,
+  onGarMatch,
   loadingAction,
   validationError,
   inputRef,
@@ -156,11 +159,25 @@ export function AddressForm({
           )}
           <span>{loadingAction === 'normalize' ? 'Нормализуем…' : 'Нормализовать'}</span>
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-gar"
+          onClick={onGarMatch}
+          disabled={isLoading}
+        >
+          {loadingAction === 'gar' ? (
+            <LoaderCircle size={18} className="spin" aria-hidden="true" />
+          ) : (
+            <Landmark size={17} aria-hidden="true" />
+          )}
+          <span>{loadingAction === 'gar' ? 'Проверяем в ГАР…' : 'Проверить в ГАР'}</span>
+        </button>
       </div>
 
       <p className="form-footnote" id="address-hint">
         <Info size={15} aria-hidden="true" />
-        Enter — найти координаты. Нормализация выполняется локально, без внешних запросов.
+        Enter — найти координаты. Нормализация выполняется локально, проверка по ГАР обращается
+        к официальному API ФИАС.
       </p>
     </form>
   )

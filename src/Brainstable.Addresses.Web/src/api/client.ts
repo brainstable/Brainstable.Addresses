@@ -1,5 +1,6 @@
 import type {
   ApiProblem,
+  GarMatchResponse,
   GeocodeAddressResponse,
   HealthResponse,
   MinPrecisionOption,
@@ -161,6 +162,14 @@ export const apiClient = {
     return request<GeocodeAddressResponse>('/api/v1/addresses/geocode', {
       method: 'POST',
       body: minPrecision ? { address, minPrecision } : { address },
+      signal,
+    })
+  },
+
+  matchGar(address: string, signal?: AbortSignal): Promise<GarMatchResponse> {
+    return request<GarMatchResponse>('/api/v1/addresses/gar/match', {
+      method: 'POST',
+      body: { address },
       signal,
     })
   },

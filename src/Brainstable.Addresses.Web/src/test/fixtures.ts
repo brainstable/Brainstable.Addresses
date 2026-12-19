@@ -1,4 +1,6 @@
 import type {
+  GarAddressObject,
+  GarMatchResponse,
   GeocodeAddressResponse,
   NormalizeAddressResponse,
 } from '../api/types'
@@ -65,6 +67,73 @@ export const warningNormalizeFixture: NormalizeAddressResponse = {
       message: 'Тип дома не указан — использовано сокращение «д.». Проверьте результат.',
     },
   ],
+}
+
+const garHouseFixture: GarAddressObject = {
+  objectId: 57156938,
+  objectGuid: 'cb983f95-4865-4320-bba0-ab6edc396ba5',
+  objectLevelId: 10,
+  level: 'house',
+  isActive: true,
+  regionCode: 77,
+  fullName: 'город Москва, улица Тверская, дом 7',
+  path: '1405113.1410674.57156938',
+  postalCode: '125009',
+  okato: '45286585000',
+  oktmo: '45382000',
+  kladrCode: null,
+  cadastralNumber: '77:01:0001005:1026',
+  hierarchy: [
+    {
+      objectId: 1405113,
+      objectGuid: '0c5b2444-70a0-4932-980c-b4dc0d3f02b5',
+      objectLevelId: 1,
+      level: 'region',
+      fullName: 'город Москва',
+      fullNameShort: 'г. Москва',
+      objectType: 'region',
+    },
+    {
+      objectId: 1410674,
+      objectGuid: '0ecde158-a58f-43af-9707-aa6dd3484b56',
+      objectLevelId: 8,
+      level: 'street',
+      fullName: 'улица Тверская',
+      fullNameShort: 'ул. Тверская',
+      objectType: 'address_object',
+    },
+    {
+      objectId: 57156938,
+      objectGuid: 'cb983f95-4865-4320-bba0-ab6edc396ba5',
+      objectLevelId: 10,
+      level: 'house',
+      fullName: 'дом 7',
+      fullNameShort: 'д. 7',
+      objectType: 'house',
+    },
+  ],
+}
+
+export const garFixture: GarMatchResponse = {
+  originalAddress: 'г Москва, ул Тверская, д 7',
+  normalizedAddress: 'Россия, г. Москва, ул. Тверская, д. 7',
+  components: {
+    ...normalizeFixture.components,
+    apartment: null,
+  },
+  warnings: [],
+  gar: {
+    status: 'exact',
+    level: 'house',
+    confidence: 0.95,
+    object: garHouseFixture,
+    candidates: [
+      {
+        object: garHouseFixture,
+        confidence: 0.95,
+      },
+    ],
+  },
 }
 
 export function createMockResponse(

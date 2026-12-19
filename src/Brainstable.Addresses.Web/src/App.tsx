@@ -35,7 +35,7 @@ const HERO_STEPS = [
   },
   {
     title: 'Проверка',
-    text: 'Точность до дома и предупреждения о допущениях',
+    text: 'ГАР/ФИАС, точность до дома и предупреждения',
   },
 ]
 
@@ -138,6 +138,24 @@ export default function App() {
         })
         setActiveHistoryId(id)
         scrollToWorkspace()
+      } else if (action === 'gar') {
+        const response = await apiClient.matchGar(trimmed, controller.signal)
+        if (controller.signal.aborted) {
+          return
+        }
+
+        const id = createHistoryEntryId()
+        setResult({ kind: 'gar', response })
+        addHistoryEntry({
+          id,
+          createdAt: new Date().toISOString(),
+          input: trimmed,
+          minPrecision: '',
+          kind: 'gar',
+          result: response,
+        })
+        setActiveHistoryId(id)
+        scrollToWorkspace()
       } else {
         const response = await apiClient.geocode(trimmed, minPrecision, controller.signal)
         if (controller.signal.aborted) {
@@ -203,7 +221,9 @@ export default function App() {
     setResult(
       entry.kind === 'geocode'
         ? { kind: 'geocode', response: entry.result }
-        : { kind: 'normalize', response: entry.result },
+        : entry.kind === 'gar'
+          ? { kind: 'gar', response: entry.result }
+          : { kind: 'normalize', response: entry.result },
     )
     scrollToWorkspace()
   }
@@ -216,7 +236,7 @@ export default function App() {
     mapPlaceholderState = 'locating'
   } else if (error) {
     mapPlaceholderState = 'error'
-  } else if (result?.kind === 'normalize') {
+  } else if (result?.kind === 'normalize' || result?.kind === 'gar') {
     mapPlaceholderState = 'normalized'
   }
 
@@ -249,7 +269,7 @@ export default function App() {
           <div className="hero__copy">
             <p className="hero-eyebrow">
               <span className="hero-eyebrow__mark" aria-hidden="true" />
-              Адреса · Координаты · OpenStreetMap
+              Адреса · ГАР/ФИАС · Координаты
             </p>
             <h1 id="hero-title">
               Адрес в одну строку.
@@ -257,8 +277,8 @@ export default function App() {
               <span>Ответ — на карте.</span>
             </h1>
             <p className="hero__lead">
-              Приведём запись к единому виду, разберём по компонентам и найдём точку. Сразу
-              видно, насколько точно адрес совпал с картой.
+              Приведём запись к единому виду, разберём по компонентам, проверим по ГАР и
+              найдём точку. Сразу видно, насколько точно адрес совпал с реестром и картой.
             </p>
           </div>
 
@@ -284,6 +304,8 @@ export default function App() {
             <p className="search-card__meta">
               Нормализация — локально
               <br />
+              Проверка — ГАР/ФИАС
+              <br />
               Координаты — Nominatim
             </p>
           </div>
@@ -295,6 +317,7 @@ export default function App() {
             onMinPrecisionChange={setMinPrecision}
             onNormalize={() => void execute('normalize')}
             onGeocode={() => void execute('geocode')}
+            onGarMatch={() => void execute('gar')}
             loadingAction={loadingAction}
             validationError={validationError}
             inputRef={inputRef}

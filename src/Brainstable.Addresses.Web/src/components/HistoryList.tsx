@@ -1,10 +1,18 @@
 import { History, Trash2 } from 'lucide-react'
 import type { HistoryEntry } from '../hooks/useRecentRequests'
+import type { GarMatchStatus } from '../api/types'
 import {
   formatCoordinates,
   formatHistoryTime,
   PRECISION_LABELS,
 } from '../utils/labels'
+
+const GAR_HISTORY_LABELS: Record<GarMatchStatus, string> = {
+  exact: 'ГАР: подтверждён',
+  partial: 'ГАР: частично',
+  ambiguous: 'ГАР: выбор объекта',
+  notFound: 'ГАР: не найден',
+}
 
 interface HistoryListProps {
   entries: HistoryEntry[]
@@ -33,6 +41,7 @@ export function HistoryList({ entries, activeId, onSelect, onClear }: HistoryLis
       <div className="history-grid">
         {entries.map((entry) => {
           const geocoded = entry.kind === 'geocode'
+          const isGar = entry.kind === 'gar'
           return (
             <button
               key={entry.id}
@@ -44,7 +53,7 @@ export function HistoryList({ entries, activeId, onSelect, onClear }: HistoryLis
             >
               <span className="history-item__top">
                 <span className="history-kind" data-kind={entry.kind}>
-                  {geocoded ? 'Координаты' : 'Нормализация'}
+                  {geocoded ? 'Координаты' : isGar ? 'ГАР' : 'Нормализация'}
                 </span>
                 <time dateTime={entry.createdAt}>
                   {formatHistoryTime(entry.createdAt)}
@@ -68,6 +77,21 @@ export function HistoryList({ entries, activeId, onSelect, onClear }: HistoryLis
                       entry.result.coordinates.longitude,
                     )}
                   </span>
+                </span>
+              )}
+              {isGar && (
+                <span className="history-item__meta">
+                  <span
+                    className="history-gar-status"
+                    data-status={entry.result.gar.status}
+                  >
+                    {GAR_HISTORY_LABELS[entry.result.gar.status]}
+                  </span>
+                  {entry.result.gar.object && (
+                    <span className="history-guid">
+                      GUID {entry.result.gar.object.objectGuid.slice(0, 8)}…
+                    </span>
+                  )}
                 </span>
               )}
             </button>

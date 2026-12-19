@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { isRecord } from '../api/client'
 import type {
+  GarMatchResponse,
   GeocodeAddressResponse,
   MinPrecisionOption,
   NormalizeAddressResponse,
@@ -19,6 +20,7 @@ interface HistoryEntryBase {
 export type HistoryEntry =
   | (HistoryEntryBase & { kind: 'normalize'; result: NormalizeAddressResponse })
   | (HistoryEntryBase & { kind: 'geocode'; result: GeocodeAddressResponse })
+  | (HistoryEntryBase & { kind: 'gar'; result: GarMatchResponse })
 
 export function createHistoryEntryId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -41,7 +43,7 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
     typeof id !== 'string' ||
     typeof createdAt !== 'string' ||
     typeof input !== 'string' ||
-    (kind !== 'normalize' && kind !== 'geocode') ||
+    (kind !== 'normalize' && kind !== 'geocode' && kind !== 'gar') ||
     !isValidPrecisionOption(value.minPrecision) ||
     typeof result.normalizedAddress !== 'string' ||
     typeof result.originalAddress !== 'string' ||
@@ -60,6 +62,15 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
       typeof result.matchedAddress === 'string' &&
       typeof result.provider === 'string' &&
       typeof result.providerPlaceId === 'string'
+    )
+  }
+
+  if (kind === 'gar') {
+    return (
+      isRecord(result.gar) &&
+      typeof result.gar.status === 'string' &&
+      Array.isArray(result.gar.candidates) &&
+      (result.gar.object === null || isRecord(result.gar.object))
     )
   }
 

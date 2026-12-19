@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createMockResponse, geocodeFixture, normalizeFixture } from '../test/fixtures'
+import {
+  createMockResponse,
+  garFixture,
+  geocodeFixture,
+  normalizeFixture,
+} from '../test/fixtures'
 import { ApiError, apiClient, isAbortError } from './client'
 
 function stubFetch(status: number, body: unknown) {
@@ -51,6 +56,18 @@ describe('apiClient', () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ address: 'г Москва, ул Тверская, д 7' })
+  })
+
+  it('отправляет адрес на проверку по официальному API ФИАС', async () => {
+    const fetchMock = stubFetch(200, garFixture)
+
+    const result = await apiClient.matchGar('г Москва, ул Тверская, д 7')
+
+    expect(result).toEqual(garFixture)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/v1/addresses/gar/match')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ address: 'г Москва, ул Тверская, д 7' }))
   })
 
   it('проверяет health обычным GET-запросом', async () => {

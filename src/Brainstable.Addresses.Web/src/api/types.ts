@@ -23,6 +23,63 @@ export interface NormalizeAddressResponse {
   warnings: AddressWarning[]
 }
 
+export type GarMatchStatus = 'exact' | 'partial' | 'ambiguous' | 'notFound'
+
+export type GarObjectLevel =
+  | 'unknown'
+  | 'region'
+  | 'locality'
+  | 'street'
+  | 'landPlot'
+  | 'house'
+  | 'premises'
+  | 'room'
+  | 'other'
+
+export interface GarHierarchyItem {
+  objectId: number
+  objectGuid: string
+  objectLevelId: number
+  level: GarObjectLevel
+  fullName: string | null
+  fullNameShort: string | null
+  objectType: string | null
+}
+
+export interface GarAddressObject {
+  objectId: number
+  objectGuid: string
+  objectLevelId: number
+  level: GarObjectLevel
+  isActive: boolean
+  regionCode: number | null
+  fullName: string | null
+  path: string | null
+  postalCode: string | null
+  okato: string | null
+  oktmo: string | null
+  kladrCode: string | null
+  cadastralNumber: string | null
+  hierarchy: GarHierarchyItem[]
+}
+
+export interface GarMatchCandidate {
+  object: GarAddressObject
+  confidence: number
+}
+
+export interface GarMatchResult {
+  status: GarMatchStatus
+  level: GarObjectLevel
+  confidence: number | null
+  object: GarAddressObject | null
+  candidates: GarMatchCandidate[]
+}
+
+export interface GarMatchResponse extends NormalizeAddressResponse {
+  gar: GarMatchResult
+}
+
 export type GeocodePrecision =
   | 'unknown'
   | 'country'
@@ -61,5 +118,5 @@ export interface HealthResponse {
   timestamp: string
 }
 
-export type RequestAction = 'normalize' | 'geocode'
+export type RequestAction = 'normalize' | 'geocode' | 'gar'
 export type MinPrecisionOption = '' | 'locality' | 'street' | 'house'

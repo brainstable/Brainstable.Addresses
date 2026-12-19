@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { geocodeFixture, normalizeFixture } from '../test/fixtures'
+import { garFixture, geocodeFixture, normalizeFixture } from '../test/fixtures'
 import {
   HISTORY_STORAGE_KEY,
   MAX_HISTORY_ITEMS,
@@ -86,6 +86,24 @@ describe('useRecentRequests', () => {
       result: geocodeFixture,
     }
     window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([entry]))
+
+    const { result } = renderHook(() => useRecentRequests())
+
+    expect(result.current.entries).toEqual([entry])
+  })
+
+  it('восстанавливает запись проверки ГАР и отбрасывает запись с повреждённым блоком ГАР', () => {
+    const entry: HistoryEntry = {
+      ...normalizeEntry(1, 'г Москва, ул Тверская, д 7'),
+      kind: 'gar',
+      result: garFixture,
+    }
+    const broken = {
+      ...entry,
+      id: 'broken-gar',
+      result: { ...garFixture, gar: null },
+    }
+    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([entry, broken]))
 
     const { result } = renderHook(() => useRecentRequests())
 

@@ -2,9 +2,11 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { GarMatchResponse } from './api/types'
 import { HISTORY_STORAGE_KEY, type HistoryEntry } from './hooks/useRecentRequests'
 import {
   createMockResponse,
+  garFixture,
   geocodeFixture,
   normalizeFixture,
   warningNormalizeFixture,
@@ -38,6 +40,7 @@ function mockApi(
     health?: FetchHandler
     normalize?: FetchHandler
     geocode?: FetchHandler
+    gar?: FetchHandler
   } = {},
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,6 +55,9 @@ function mockApi(
     }
     if (url === '/api/v1/addresses/geocode') {
       return handlers.geocode ? handlers.geocode(init) : createMockResponse(200, geocodeFixture)
+    }
+    if (url === '/api/v1/addresses/gar/match') {
+      return handlers.gar ? handlers.gar(init) : createMockResponse(200, garFixture)
     }
     return createMockResponse(404, { title: 'Не найдено', code: 'HTTP_404' })
   })
@@ -99,6 +105,7 @@ describe('App', () => {
     expect(screen.getByLabelText('Адрес')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Найти координаты' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Нормализовать' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Проверить в ГАР' })).toBeEnabled()
     expect(
       screen.getByRole('heading', { name: 'Разберём адрес по составляющим' }),
     ).toBeInTheDocument()
@@ -191,6 +198,98 @@ describe('App', () => {
     const history = screen.getByRole('region', { name: 'Недавние запросы' })
     expect(within(history).getByText('Координаты')).toBeInTheDocument()
     expect(within(history).getByText('55.758339, 37.611010')).toBeInTheDocument()
+  })
+
+  it('проверяет адрес по ГАР и показывает GUID, иерархию и историю', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.type(screen.getByLabelText('Адрес'), 'г Москва, ул Тверская, д 7')
+    await user.click(screen.getByRole('button', { name: 'Проверить в ГАР' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Проверка по ГАР завершена' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Проверка по ГАР/ФИАС' })).toBeInTheDocument()
+    expect(screen.getByText('Подтверждено в ГАР')).toBeInTheDocument()
+    expect(screen.getByText('город Москва, улица Тверская, дом 7')).toBeInTheDocument()
+    expect(screen.getByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Копировать GUID объекта ГАР' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('125009')).toBeInTheDocument()
+    expect(screen.getByText('улица Тверская')).toBeInTheDocument()
+    expect(screen.getByText('Актуален')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeInTheDocument()
+    expect(screen.queryByTestId('address-map')).not.toBeInTheDocument()
+
+    const garCalls = callsTo(fetchMock, '/api/v1/addresses/gar/match')
+    expect(garCalls).toHaveLength(1)
+    expect(requestBody(garCalls[0])).toEqual({ address: 'г Москва, ул Тверская, д 7' })
+
+    const history = screen.getByRole('region', { name: 'Недавние запросы' })
+    expect(within(history).getByText('ГАР')).toBeInTheDocument()
+    expect(within(history).getByText('ГАР: подтверждён')).toBeInTheDocument()
+    expect(within(history).getByText('GUID cb983f95…')).toBeInTheDocument()
+  })
+
+  it('позволяет выбрать объект ГАР при неоднозначном совпадении', async () => {
+    const firstCandidate = garFixture.gar.candidates[0]
+    const secondCandidate = {
+      ...firstCandidate,
+      object: {
+        ...firstCandidate.object,
+        objectId: 57156949,
+        objectGuid: '22222222-2222-4222-8222-222222222222',
+        fullName: 'город Москва, улица Тверская, дом 9',
+      },
+      confidence: 0.5,
+    }
+    const ambiguous: GarMatchResponse = {
+      ...garFixture,
+      originalAddress: 'г Москва, ул Тверская, д 7, к 17',
+      normalizedAddress: 'Россия, г. Москва, ул. Тверская, д. 7, корп. 17',
+      gar: {
+        status: 'ambiguous',
+        level: 'house',
+        confidence: null,
+        object: null,
+        candidates: [{ ...firstCandidate, confidence: 0.5 }, secondCandidate],
+      },
+    }
+    mockApi({ gar: () => createMockResponse(200, ambiguous) })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.type(screen.getByLabelText('Адрес'), 'г Москва, ул Тверская, д 7, к 17')
+    await user.click(screen.getByRole('button', { name: 'Проверить в ГАР' }))
+
+    expect(await screen.findByText('Нужно выбрать объект')).toBeInTheDocument()
+    expect(
+      screen.getByText('Выберите кандидата, чтобы увидеть GUID и состав адреса.'),
+    ).toBeInTheDocument()
+    const candidates = screen.getByRole('group', { name: 'Кандидаты ГАР' })
+    const firstButton = within(candidates).getByRole('button', {
+      name: /город Москва, улица Тверская, дом 7/,
+    })
+    const secondButton = within(candidates).getByRole('button', {
+      name: /город Москва, улица Тверская, дом 9/,
+    })
+    expect(firstButton).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).not.toBeInTheDocument()
+
+    await user.click(firstButton)
+
+    expect(firstButton).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).toBeInTheDocument()
+
+    await user.click(secondButton)
+
+    expect(screen.getByText('22222222-2222-4222-8222-222222222222')).toBeInTheDocument()
+    expect(screen.queryByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).not.toBeInTheDocument()
   })
 
   it('показывает ошибку валидации для пустого адреса и не обращается к API', async () => {
@@ -349,5 +448,35 @@ describe('App', () => {
     expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBeNull()
     // Результат остаётся на экране после очистки только журнала.
     expect(screen.getByRole('heading', { name: 'Адрес найден' })).toBeInTheDocument()
+  })
+
+  it('восстанавливает результат проверки ГАР из истории без запроса', async () => {
+    const garEntry: HistoryEntry = {
+      id: 'saved-gar',
+      createdAt: '2026-12-19T10:00:00.000Z',
+      input: 'г Москва, ул Тверская, д 7',
+      minPrecision: '',
+      kind: 'gar',
+      result: garFixture,
+    }
+    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([garEntry]))
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const history = screen.getByRole('region', { name: 'Недавние запросы' })
+    expect(within(history).getByText('ГАР')).toBeInTheDocument()
+    await user.click(
+      within(history).getByRole('button', {
+        name: 'Открыть сохранённый результат для адреса: г Москва, ул Тверская, д 7',
+      }),
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Проверка по ГАР завершена' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/addresses/gar/match')).toHaveLength(0)
   })
 })
