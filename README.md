@@ -1,10 +1,12 @@
 # Brainstable.Addresses
 
-REST API для нормализации российских адресов и определения координат по адресу.
+REST API и веб-интерфейс для нормализации российских адресов и определения координат по адресу.
 
-Сервис работает на **ASP.NET Core (.NET 10)**, не требует базы данных и API-ключей.
+Сервер работает на **ASP.NET Core (.NET 10)** и не требует базы данных и API-ключей.
 Нормализация выполняется локально и детерминированно, геокодирование — через
 [Nominatim (OpenStreetMap)](https://nominatim.org/) с кэшированием и ограничением частоты запросов.
+Веб-интерфейс написан на **React 19 + TypeScript + Vite**, карта построена на
+[Sweety](https://github.com/brainstable/Sweety) — картографической библиотеке Brainstable.
 
 ## Возможности
 
@@ -17,29 +19,68 @@ REST API для нормализации российских адресов и 
 - Ограничение частоты обращений к Nominatim: не более одного HTTP-запроса в 1,1 секунды.
 - Ответы об ошибках в формате [Problem Details (RFC 9457)](https://www.rfc-editor.org/rfc/rfc9457).
 - OpenAPI-спецификация и интерактивная документация Scalar.
+- Веб-интерфейс: форма с примерами адресов, нормализация и геокодирование, выбор `minPrecision`,
+  карточка компонентов и предупреждений, интерактивная карта Sweety, история запросов в браузере,
+  адаптивная вёрстка для компьютеров и телефонов.
 
 ## Требования
 
 - .NET SDK 10.0 или новее.
+- Node.js 20.19+ и npm — для сборки и разработки веб-интерфейса (проверено на Node.js 24).
 - Сетевой доступ к Nominatim для эндпоинтов геокодирования. Нормализация работает без сети.
+- Исходники Sweety из git-сабмодуля `vendor/sweety` (версия 0.2.1, коммит `690578e`).
+  При клонировании репозитория используйте `--recurse-submodules` или выполните
+  `git submodule update --init --recursive`.
 - Для публичного Nominatim желательно указать контактный email (`Geocoding:ContactEmail`).
 
 ## Быстрый старт
 
-Из корня репозитория:
+### Веб-интерфейс и API на одном адресе
+
+Соберите интерфейс в `wwwroot` API, затем запустите сервер:
 
 ```powershell
+cd src/Brainstable.Addresses.Web
+npm ci
+npm run build
+cd ../../..
 dotnet restore Brainstable.Addresses.slnx
 dotnet run --project src/Brainstable.Addresses.Api
 ```
 
-API будет доступен по адресу `http://localhost:5187` (порт задан в `Properties/launchSettings.json`).
+После этого откройте `http://localhost:5187/`. ASP.NET Core раздаёт собранный SPA из
+`wwwroot` и одновременно обслуживает REST API, OpenAPI и документацию. Сборка `wwwroot`
+исключена из Git, поэтому после свежего клонирования её нужно создать командой `npm run build`.
 
 | Адрес | Назначение |
 |---|---|
+| `http://localhost:5187/` | Веб-интерфейс нормализации и геокодирования |
 | `http://localhost:5187/docs` | Интерактивная документация Scalar |
 | `http://localhost:5187/openapi/v1.json` | OpenAPI-спецификация |
 | `http://localhost:5187/health` | Проверка работоспособности процесса |
+
+### Разработка с горячей перезагрузкой
+
+Запустите API в одном терминале:
+
+```powershell
+dotnet run --project src/Brainstable.Addresses.Api
+```
+
+Во втором терминале запустите Vite:
+
+```powershell
+cd src/Brainstable.Addresses.Web
+npm install
+npm run dev
+```
+
+Интерфейс будет доступен на `http://localhost:5173/`. Vite проксирует `/api`, `/health`,
+`/docs` и `/openapi` на `http://localhost:5187`; адрес API для прокси можно переопределить
+переменной окружения `VITE_API_PROXY_TARGET`. Подробности — в
+[README веб-проекта](src/Brainstable.Addresses.Web/README.md).
+
+### Контактный email для Nominatim
 
 Перед запуском рекомендуется задать контактный email для публичного Nominatim:
 
@@ -60,6 +101,9 @@ dotnet run --project src/Brainstable.Addresses.Api
 
 ### Запуск опубликованной сборки
 
+Перед публикацией соберите веб-интерфейс (если ещё не сделали этого): `npm run build`
+в каталоге `src/Brainstable.Addresses.Web`. Затем:
+
 ```powershell
 dotnet publish src/Brainstable.Addresses.Api -c Release -o publish
 $env:ASPNETCORE_URLS = "http://0.0.0.0:8080"
@@ -69,6 +113,74 @@ dotnet publish/Brainstable.Addresses.Api.dll
 Приложение не содержит встроенной аутентификации, CORS-политик и HTTPS-терминации.
 Для production размещайте его за reverse proxy или API gateway с TLS, аутентификацией,
 ограничением размера запросов и внешним rate limiting.
+
+## Веб-интерфейс
+
+![Веб-интерфейс Brainstable Адреса: карточка адреса и карта Sweety](docs/web-interface.png)
+
+Веб-приложение находится в [src/Brainstable.Addresses.Web](src/Brainstable.Addresses.Web)
+и использует то же REST API. Основной сценарий:
+
+1. Введите адрес в свободной форме или выберите один из примеров.
+2. Нажмите **«Нормализовать»** — локальный нормализатор вернёт каноническую запись,
+   компоненты и предупреждения. Внешние запросы не выполняются.
+3. Нажмите **«Найти координаты»** (или Enter) — API нормализует адрес, обратится к Nominatim
+   и вернёт координаты, точность и карточку объекта. Для запроса можно выбрать минимальную
+   точность: любую, не ниже населённого пункта, не ниже улицы или только дом.
+4. Результат появится в карточке адреса и на интерактивной карте: маркер, всплывающая подсказка
+   с координатами, масштабирование и атрибуция OpenStreetMap/Sweety. Ссылка «Открыть в
+   OpenStreetMap» открывает точку на основном сайте OSM.
+5. Успешные запросы сохраняются в разделе «Недавние запросы». Нажмите на карточку, чтобы
+   восстановить результат без повторного обращения к API; кнопка «Очистить историю» удаляет
+   журнал. История хранится только в `localStorage` браузера (ключ
+   `brainstable.addresses.history.v1`, до 6 записей) и не отправляется на сервер.
+
+Ошибки API показываются в карточке с заголовком, подробностями, машинным кодом и `traceId`.
+Для ошибок точности и сетевых сбоев доступна кнопка повторного запроса. Пустой адрес
+проверяется до отправки, а во время запроса кнопки блокируются от повторного нажатия.
+
+### Карта на Sweety
+
+Карта реализована в `src/components/AddressMap.tsx` на **Sweety** — модульной
+JavaScript-библиотеке интерактивных карт Brainstable без runtime-зависимостей:
+
+- `Map`, `TileLayer`, `Marker` и `Icon` импортируются из `sweety-map`;
+- для маркера используется собственная SVG-иконка в цветах интерфейса;
+- попап с координатами собирается через DOM API и `bindPopup`, без вставки HTML из ответа API;
+- стандартные контролы масштабирования и атрибуции стилизованы под интерфейс;
+- тайлы по умолчанию загружаются с `https://tile.openstreetmap.org/{z}/{x}/{y}.png`,
+  в подвале и в контроле атрибуции отображаются © участники OpenStreetMap и Sweety.
+
+Sweety подключён **git-сабмодулем** `vendor/sweety` (тег `v0.2.1`, коммит
+`690578eaa56dae66ece1362fcd711bf4151e0bb6`): в npm-реестре публикации библиотеки пока нет,
+поэтому Vite разрешает `sweety-map` на исходники `vendor/sweety/src/index.js` и подставляет
+`__SWEETY_VERSION__`. Для обновления Sweety переключите сабмодуль на нужный коммит и
+убедитесь, что публичное API библиотеки совместимо.
+
+### Стек и исходники веб-интерфейса
+
+| Технология | Назначение |
+|---|---|
+| React 19, TypeScript 6 | Компонентный интерфейс и типизация контрактов API |
+| Vite 8 | Dev-сервер, прокси и production-сборка в `wwwroot` API |
+| Sweety 0.2.1 | Интерактивная карта без внешних runtime-зависимостей |
+| Lucide React | Иконки интерфейса |
+| Manrope Variable, JetBrains Mono | Локально подключённые шрифты (Fontsource) |
+| Vitest 5, Testing Library | Модульные и компонентные тесты |
+| Playwright | E2E-сценарии в реальном браузере |
+
+Основные каталоги веб-проекта:
+
+- `src/api/` — типизированный клиент (`client.ts`), контракты и преобразование Problem Details
+  в `ApiError`;
+- `src/components/` — форма, карточки результата, предупреждения, карта на Sweety, история,
+  состояния загрузки и ошибок;
+- `src/hooks/` — проверка здоровья API, история запросов в `localStorage`, копирование в буфер;
+- `src/utils/labels.ts` — подписи точности, форматирование координат, времени и ссылок OSM;
+- `e2e/addresses.spec.ts` — Playwright-сценарии с подменой API и тайлов.
+
+Подробнее о переменных окружения, командах и тестах — в
+[src/Brainstable.Addresses.Web/README.md](src/Brainstable.Addresses.Web/README.md).
 
 ## REST API
 
@@ -392,37 +504,65 @@ $response.coordinates
 ```text
 Brainstable.Addresses/
 ├─ Brainstable.Addresses.slnx
-├─ src/Brainstable.Addresses.Api/
-│  ├─ Controllers/AddressesController.cs     # HTTP-эндпоинты
-│  ├─ Contracts/AddressContracts.cs          # запросы, ответы, enum точности
-│  ├─ Errors/                                # ApiException, Problem Details, обработчик исключений
-│  ├─ Normalization/
-│  │  ├─ AddressNormalizer.cs                # сборка компонентов и канонической строки
-│  │  ├─ AddressParser.cs                    # разбор свободной записи
-│  │  ├─ RussianAddressVocabulary.cs         # типы, сокращения, список городов
-│  │  └─ TextNormalizer.cs                   # очистка текста, регистр, номера
-│  └─ Geocoding/
-│     ├─ GeocodingService.cs                 # нормализация + провайдер + minPrecision
-│     ├─ NominatimGeocodingProvider.cs       # HTTP, выбор результата, кэш, ошибки
-│     ├─ NominatimQueryBuilder.cs            # поисковая строка и сверка дома/улицы
-│     ├─ NominatimRateLimiter.cs             # ограничение частоты запросов
-│     └─ GeocodingOptions.cs                 # конфигурация
-├─ tests/Brainstable.Addresses.Tests/         # xUnit: модульные и HTTP-интеграционные тесты
-└─ examples/requests.http                     # примеры запросов
+├─ src/
+│  ├─ Brainstable.Addresses.Api/
+│  │  ├─ Controllers/AddressesController.cs  # HTTP-эндпоинты
+│  │  ├─ Contracts/AddressContracts.cs       # запросы, ответы, enum точности
+│  │  ├─ Errors/                             # ApiException, Problem Details, обработчик исключений
+│  │  ├─ Normalization/
+│  │  │  ├─ AddressNormalizer.cs             # сборка компонентов и канонической строки
+│  │  │  ├─ AddressParser.cs                 # разбор свободной записи
+│  │  │  ├─ RussianAddressVocabulary.cs      # типы, сокращения, список городов
+│  │  │  └─ TextNormalizer.cs                # очистка текста, регистр, номера
+│  │  ├─ Geocoding/
+│  │  │  ├─ GeocodingService.cs              # нормализация + провайдер + minPrecision
+│  │  │  ├─ NominatimGeocodingProvider.cs    # HTTP, выбор результата, кэш, ошибки
+│  │  │  ├─ NominatimQueryBuilder.cs         # поисковая строка и сверка дома/улицы
+│  │  │  ├─ NominatimRateLimiter.cs          # ограничение частоты запросов
+│  │  │  └─ GeocodingOptions.cs              # конфигурация
+│  │  ├─ Program.cs                          # DI, OpenAPI, Scalar, раздача wwwroot
+│  │  └─ wwwroot/                            # сборка SPA (генерируется npm run build, в Git не входит)
+│  └─ Brainstable.Addresses.Web/
+│     ├─ src/
+│     │  ├─ api/                             # client.ts, types.ts — типизированный клиент API
+│     │  ├─ components/                      # AddressForm, AddressResult, AddressMap (Sweety), HistoryList и др.
+│     │  ├─ hooks/                           # useApiHealth, useRecentRequests, useCopyToClipboard
+│     │  ├─ utils/labels.ts                  # подписи точности, форматирование координат и времени
+│     │  ├─ test/                            # setup и фикстуры
+│     │  ├─ types/sweety-map.d.ts            # декларации типов для Sweety
+│     │  ├─ App.tsx, App.css, index.css, main.tsx
+│     ├─ e2e/addresses.spec.ts               # Playwright-сценарии
+│     ├─ public/favicon.svg
+│     ├─ index.html, package.json, package-lock.json
+│     ├─ vite.config.ts, playwright.config.ts, eslint.config.js, tsconfig*.json
+│     └─ README.md
+├─ tests/Brainstable.Addresses.Tests/         # xUnit: модульные и HTTP-интеграционные тесты API
+├─ vendor/sweety/                            # git-сабмодуль Sweety v0.2.1 (MIT)
+└─ examples/requests.http                     # примеры запросов к REST API
 ```
 
-Поток геокодирования:
+Потоки данных:
 
 `AddressesController` → `GeocodingService` → `AddressNormalizer` → `NominatimQueryBuilder` →
 `NominatimGeocodingProvider` → `NominatimRateLimiter` / `IMemoryCache` → Nominatim.
 
+`Браузер` → React SPA (`src/Brainstable.Addresses.Web`) → `/api/v1/addresses/*` →
+`AddressesController` → `AddressNormalizer` / `GeocodingService`.
+
+В production SPA и API обслуживаются одним процессом ASP.NET Core: статические файлы из
+`wwwroot` раздаются middleware `UseStaticFiles`, а запросы `/api/*`, `/docs`, `/openapi/*` и
+`/health` обрабатываются приложением. В режиме разработки Vite обслуживает интерфейс на
+`http://localhost:5173` и проксирует эти пути на `http://localhost:5187`.
+
 ## Тесты
+
+### Серверные тесты
 
 ```powershell
 dotnet test Brainstable.Addresses.slnx
 ```
 
-Всего 106 тестов:
+Всего 106 тестов API:
 
 - `AddressNormalizerTests` — правила нормализации, компоненты, предупреждения, ошибки входа;
 - `NominatimQueryBuilderTests` — построение поисковой строки, сверка дома, улицы и региона;
@@ -432,18 +572,53 @@ dotnet test Brainstable.Addresses.slnx
 - `ApiIntegrationTests` — реальные HTTP-запросы через `WebApplicationFactory`: коды ответов,
   JSON-контракты, `application/problem+json`, OpenAPI, `/docs`, `/health`.
 
-Тесты не обращаются к внешнему Nominatim: HTTP-ответы подменяются тестовым обработчиком.
+Тесты API не обращаются к внешнему Nominatim: HTTP-ответы подменяются тестовым обработчиком.
 Живые запросы к публичному Nominatim проверялись отдельно вручную; результаты зависят от данных
 OpenStreetMap на дату запроса.
+
+### Тесты веб-интерфейса
+
+```powershell
+cd src/Brainstable.Addresses.Web
+npm test          # 27 модульных и компонентных тестов Vitest
+npm run test:e2e  # 6 сценариев Playwright в браузере
+```
+
+- `src/api/client.test.ts` — запросы клиента, `minPrecision`, Problem Details, сетевые ошибки,
+  отмена запросов;
+- `src/hooks/useRecentRequests.test.ts` — сохранение, дедупликация, лимит, очистка и валидация
+  истории в `localStorage`;
+- `src/App.test.tsx` — пользовательские сценарии нормализации, геокодирования, загрузки,
+  ошибок, повтора, истории и валидации;
+- `src/components/AddressMap.test.tsx` — создание карты Sweety, слоя тайлов, маркера, попапа,
+  обновление координат и очистка карты;
+- `src/components/CopyButton.test.tsx` — копирование в буфер обмена;
+- `e2e/addresses.spec.ts` — 6 Playwright-сценариев: главная страница, геокодирование с картой
+  и сохранением истории после перезагрузки, нормализация с предупреждениями, ошибка точности
+  и повтор, валидация пустого адреса, мобильная вёрстка без горизонтальной прокрутки.
+
+Playwright-тесты подменяют ответы API и тайлы карты, поэтому не требуют запущенного API и
+сетевого доступа к OpenStreetMap. Vite dev-сервер Playwright запускает автоматически, если он
+ещё не запущен. По умолчанию используется установленный Google Chrome; другой браузер можно
+выбрать переменной `PLAYWRIGHT_CHANNEL`, а в CI установить браузеры командой
+`npx playwright install chromium`.
+
+Живой сценарий «API + собранный SPA» проверялся в Chrome: ввод адреса, нормализация,
+геокодирование, 42 загруженных тайла карты, маркер и попап с координатами, сохранение истории
+после перезагрузки, а также адаптивная вёрстка при ширине 390 px без горизонтальной прокрутки.
 
 ## Известные ограничения и направления развития
 
 - Только российские адреса; без обратного геокодирования, автодополнения, пакетных запросов
   и персистентного кэша.
 - Нет встроенной аутентификации и CORS; для внешнего доступа нужен API gateway/reverse proxy.
+- История веб-интерфейса хранится только в `localStorage` конкретного браузера и не
+  синхронизируется между устройствами; клиентского роутинга и отдельных страниц пока нет.
 - Nominatim по умолчанию — публичный сервис с политикой не более одного запроса в секунду;
   для нагрузки нужен собственный экземпляр или другой провайдер.
 - Точность координат и полнота домов зависят от OpenStreetMap; ответы геокодера не имеют
   юридической силы и не заменяют проверку по ФИАС/ГАР.
+- Тайлы карты по умолчанию загружаются с публичного сервера OpenStreetMap и подчиняются его
+  политике использования; для высокой нагрузки нужен собственный tile-сервер.
 - Кэш и ограничитель частоты локальны для одного процесса. При горизонтальном масштабировании
   потребуется распределённый кэш/лимитер или отдельный сервис геокодирования.
