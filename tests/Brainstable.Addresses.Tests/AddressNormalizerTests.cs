@@ -64,11 +64,34 @@ public sealed class AddressNormalizerTests
     [InlineData(
         "г. Москва, ул. Тверская, д. 7, подъезд 2, кв. 5",
         "Россия, г. Москва, ул. Тверская, д. 7, кв. 5, подъезд 2")]
+    [InlineData(
+        "460051, Г.ОРЕНБУРГ, ПР.ГАГАРИНА, Д.27/1",
+        "460051, Россия, г. Оренбург, пр-кт Гагарина, д. 27/1")]
+    [InlineData(
+        "460051, г. Оренбург, ПР. ГАГАРИНА, д. 27/1",
+        "460051, Россия, г. Оренбург, пр-кт Гагарина, д. 27/1")]
+    [InlineData(
+        "460051, г. Оренбург, просп. Гагарина, д. 27/1",
+        "460051, Россия, г. Оренбург, пр-кт Гагарина, д. 27/1")]
     public void Normalize_returns_expected_canonical_address(string input, string expected)
     {
         var result = _normalizer.Normalize(input);
 
         Assert.Equal(expected, result.NormalizedAddress);
+    }
+
+    [Fact]
+    public void Normalize_recognizes_pr_as_prospekt_without_street_type_assumption()
+    {
+        var result = _normalizer.Normalize("460051, Г.ОРЕНБУРГ, ПР.ГАГАРИНА, Д.27/1");
+
+        Assert.Equal("пр-кт Гагарина", result.Components.Street);
+        Assert.Equal("460051", result.Components.PostalCode);
+        Assert.Equal("г. Оренбург", result.Components.Locality);
+        Assert.Equal("д. 27/1", result.Components.House);
+        Assert.DoesNotContain(
+            result.Warnings,
+            warning => warning.Code == "STREET_TYPE_ASSUMED");
     }
 
     [Fact]

@@ -65,7 +65,7 @@ internal static class RussianAddressVocabulary
 
         // Улицы и иные элементы адресации
         new(AddressPartKind.Street, "ул.", ["улица", "ул"], SuffixCapable: true),
-        new(AddressPartKind.Street, "пр-кт", ["проспект", "просп", "пр-кт", "пр-т"], SuffixCapable: true),
+        new(AddressPartKind.Street, "пр-кт", ["проспект", "просп", "пр-кт", "пр-т", "пр"], SuffixCapable: true),
         new(AddressPartKind.Street, "пер.", ["переулок", "пер"], SuffixCapable: true),
         new(AddressPartKind.Street, "пр-д", ["проезд", "пр-д"], SuffixCapable: true),
         new(AddressPartKind.Street, "ш.", ["шоссе", "ш"], SuffixCapable: true),
