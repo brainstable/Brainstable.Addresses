@@ -1,0 +1,799 @@
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import {
+  Database,
+  GitBranch,
+  Landmark,
+  List as ListIcon,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+} from 'lucide-react'
+import { ApiError, apiClient } from '../api/client'
+import type {
+  GarAddressObject,
+  GarCadastralLookupResponse,
+  GarDescendantCheckResponse,
+  GarHasDescendantsResponse,
+  GarIndexChange,
+  GarIndexChangeType,
+  GarIndexRefreshResponse,
+  GarIndexStatusResponse,
+  GarItemsResponse,
+} from '../api/types'
+import { GarObjectDetails } from './GarMatchCard'
+
+const CHANGE_LABELS: Record<GarIndexChangeType, string> = {
+  discovered: 'Обнаружен',
+  updated: 'Обновлён',
+  archived: 'Архивирован',
+  reactivated: 'Возвращён',
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.detail || error.message
+  }
+
+  return 'Не удалось выполнить запрос. Попробуйте ещё раз.'
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+}
+
+function parsePositiveInteger(value: string): number | null {
+  const trimmed = value.trim()
+  if (!/^\d+$/.test(trimmed)) {
+    return null
+  }
+
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+export function GarTools() {
+  return (
+    <section className="gar-tools" id="gar-tools" aria-labelledby="gar-tools-heading">
+      <header className="gar-tools__header">
+        <div>
+          <p className="section-eyebrow">
+            <Landmark size={14} aria-hidden="true" />
+            Дополнительные инструменты
+          </p>
+          <h2 id="gar-tools-heading">Работа с реестром ГАР</h2>
+        </div>
+        <p className="gar-tools__lead">
+          Те же возможности, что доступны в REST API: поиск по кадастровому номеру, каталог
+          объектов, проверка иерархии и локальный журнал изменений.
+        </p>
+      </header>
+
+      <div className="gar-tools__grid">
+        <GarCadastralTool />
+        <GarCatalogTool />
+        <GarHierarchyTool />
+        <GarIndexTool />
+      </div>
+    </section>
+  )
+}
+
+function GarCadastralTool() {
+  const [cadastralNumber, setCadastralNumber] = useState('')
+  const [result, setResult] = useState<GarCadastralLookupResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const query = cadastralNumber.trim()
+    if (!query) {
+      setError('Укажите кадастровый номер.')
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      setResult(await apiClient.getGarByCadastralNumber(query))
+    } catch (caught: unknown) {
+      setResult(null)
+      setError(getErrorMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <article className="card gar-tool-card" aria-labelledby="gar-cadastral-heading">
+      <ToolHeader
+        icon={<Search size={18} />}
+        titleId="gar-cadastral-heading"
+        title="По кадастровому номеру"
+        text="Найдите дом, строение или помещение в ГАР по кадастровому номеру."
+      />
+
+      <form className="gar-tool-form" onSubmit={handleSubmit} noValidate>
+        <div className="tool-field">
+          <label htmlFor="gar-cadastral-input">Кадастровый номер</label>
+          <input
+            id="gar-cadastral-input"
+            className="tool-input"
+            type="text"
+            value={cadastralNumber}
+            onChange={(event) => setCadastralNumber(event.target.value)}
+            placeholder="77:01:0001005:1026"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="tool-examples">
+          <button
+            type="button"
+            className="example-chip"
+            onClick={() => setCadastralNumber('77:01:0001005:1026')}
+          >
+            Пример: Тверская, 7
+          </button>
+        </div>
+        <div className="tool-actions">
+          <button type="submit" className="btn btn-primary tool-button" disabled={loading}>
+            {loading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Search size={16} aria-hidden="true" />
+            )}
+            <span>{loading ? 'Ищем…' : 'Найти объект'}</span>
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+      {result && <ToolResults items={result.items} empty="Объекты не найдены." />}
+    </article>
+  )
+}
+
+function GarCatalogTool() {
+  const [path, setPath] = useState('')
+  const [namePart, setNamePart] = useState('')
+  const [addressLevel, setAddressLevel] = useState('10')
+  const [limit, setLimit] = useState('10')
+  const [includeDescendants, setIncludeDescendants] = useState(false)
+  const [includeHist, setIncludeHist] = useState(false)
+  const [result, setResult] = useState<GarItemsResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  function fillExample() {
+    setPath('563094.568057.569003.629541')
+    setNamePart('')
+    setAddressLevel('10')
+    setLimit('5')
+    setIncludeDescendants(false)
+    setIncludeHist(false)
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const trimmedPath = path.trim()
+    const trimmedName = namePart.trim()
+    if (!trimmedPath && !trimmedName) {
+      setError('Укажите путь в иерархии или часть названия.')
+      return
+    }
+
+    const level = addressLevel.trim() ? Number(addressLevel) : undefined
+    if (level !== undefined && (!Number.isInteger(level) || level < 0 || level > 20)) {
+      setError('Уровень ФИАС должен быть целым числом от 0 до 20.')
+      return
+    }
+
+    const limitNumber = Number(limit)
+    if (!Number.isInteger(limitNumber) || limitNumber < 1 || limitNumber > 100) {
+      setError('Лимит должен быть целым числом от 1 до 100.')
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      setResult(
+        await apiClient.getGarItems({
+          ...(trimmedPath ? { path: trimmedPath } : {}),
+          ...(trimmedName ? { namePart: trimmedName } : {}),
+          ...(level !== undefined ? { addressLevel: level } : {}),
+          includeDescendants,
+          includeHist,
+          limit: limitNumber,
+        }),
+      )
+    } catch (caught: unknown) {
+      setResult(null)
+      setError(getErrorMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <article className="card gar-tool-card" aria-labelledby="gar-catalog-heading">
+      <ToolHeader
+        icon={<ListIcon size={18} />}
+        titleId="gar-catalog-heading"
+        title="Каталог объектов"
+        text="Дочерние объекты по пути иерархии или поиск по части названия."
+      />
+
+      <form className="gar-tool-form" onSubmit={handleSubmit} noValidate>
+        <div className="tool-field">
+          <label htmlFor="gar-catalog-path">Путь в иерархии</label>
+          <input
+            id="gar-catalog-path"
+            className="tool-input"
+            type="text"
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+            placeholder="563094.568057.569003.629541"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="tool-field">
+          <label htmlFor="gar-catalog-name">Часть названия</label>
+          <input
+            id="gar-catalog-name"
+            className="tool-input"
+            type="text"
+            value={namePart}
+            onChange={(event) => setNamePart(event.target.value)}
+            placeholder="Центральная"
+            autoComplete="off"
+          />
+        </div>
+        <div className="tool-field-row">
+          <div className="tool-field">
+            <label htmlFor="gar-catalog-level">Уровень ФИАС</label>
+            <input
+              id="gar-catalog-level"
+              className="tool-input"
+              type="number"
+              min={0}
+              max={20}
+              value={addressLevel}
+              onChange={(event) => setAddressLevel(event.target.value)}
+            />
+          </div>
+          <div className="tool-field">
+            <label htmlFor="gar-catalog-limit">Лимит</label>
+            <input
+              id="gar-catalog-limit"
+              className="tool-input"
+              type="number"
+              min={1}
+              max={100}
+              value={limit}
+              onChange={(event) => setLimit(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="tool-checks">
+          <label className="tool-check">
+            <input
+              type="checkbox"
+              checked={includeDescendants}
+              onChange={(event) => setIncludeDescendants(event.target.checked)}
+            />
+            Включая дочерние
+          </label>
+          <label className="tool-check">
+            <input
+              type="checkbox"
+              checked={includeHist}
+              onChange={(event) => setIncludeHist(event.target.checked)}
+            />
+            Включая исторические
+          </label>
+        </div>
+        <div className="tool-examples">
+          <button type="button" className="example-chip" onClick={fillExample}>
+            Пример: дома села Чигорак
+          </button>
+        </div>
+        <div className="tool-actions">
+          <button type="submit" className="btn btn-primary tool-button" disabled={loading}>
+            {loading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <ListIcon size={16} aria-hidden="true" />
+            )}
+            <span>{loading ? 'Загружаем…' : 'Показать объекты'}</span>
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+      {result && (
+        <ToolResults
+          items={result.items}
+          empty="Объекты не найдены. Проверьте путь, уровень или часть названия."
+          hasMore={result.hasMore}
+        />
+      )}
+    </article>
+  )
+}
+
+function GarHierarchyTool() {
+  const [ancestorId, setAncestorId] = useState('1405113')
+  const [descendantId, setDescendantId] = useState('57156938')
+  const [parentId, setParentId] = useState('1405113')
+  const [upToLevel, setUpToLevel] = useState('10')
+  const [descendantResult, setDescendantResult] =
+    useState<GarDescendantCheckResponse | null>(null)
+  const [childrenResult, setChildrenResult] = useState<GarHasDescendantsResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busyCheck, setBusyCheck] = useState<'descendant' | 'children' | null>(null)
+
+  async function checkDescendant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const ancestor = parsePositiveInteger(ancestorId)
+    const descendant = parsePositiveInteger(descendantId)
+    if (ancestor === null || descendant === null) {
+      setError('ID предка и потомка должны быть положительными целыми числами.')
+      return
+    }
+
+    setBusyCheck('descendant')
+    setError(null)
+    try {
+      setDescendantResult(await apiClient.isGarDescendant(ancestor, descendant))
+    } catch (caught: unknown) {
+      setDescendantResult(null)
+      setError(getErrorMessage(caught))
+    } finally {
+      setBusyCheck(null)
+    }
+  }
+
+  async function checkChildren(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const parent = parsePositiveInteger(parentId)
+    const level = parsePositiveInteger(upToLevel)
+    if (parent === null || level === null || level > 17) {
+      setError('ID родителя должен быть положительным, а уровень — от 1 до 17.')
+      return
+    }
+
+    setBusyCheck('children')
+    setError(null)
+    try {
+      setChildrenResult(await apiClient.hasGarDescendants(parent, level))
+    } catch (caught: unknown) {
+      setChildrenResult(null)
+      setError(getErrorMessage(caught))
+    } finally {
+      setBusyCheck(null)
+    }
+  }
+
+  return (
+    <article className="card gar-tool-card" aria-labelledby="gar-hierarchy-heading">
+      <ToolHeader
+        icon={<GitBranch size={18} />}
+        titleId="gar-hierarchy-heading"
+        title="Проверка иерархии"
+        text="Проверьте родство объектов или наличие дочерних объектов по числовым ID ГАР."
+      />
+
+      <div className="tool-subsection">
+        <h4 className="tool-subheading">Является ли объект потомком</h4>
+        <form className="gar-tool-form" onSubmit={checkDescendant} noValidate>
+          <div className="tool-field-row">
+            <div className="tool-field">
+              <label htmlFor="gar-ancestor-id">ID предка</label>
+              <input
+                id="gar-ancestor-id"
+                className="tool-input"
+                type="number"
+                min={1}
+                value={ancestorId}
+                onChange={(event) => setAncestorId(event.target.value)}
+              />
+            </div>
+            <div className="tool-field">
+              <label htmlFor="gar-descendant-id">ID потомка</label>
+              <input
+                id="gar-descendant-id"
+                className="tool-input"
+                type="number"
+                min={1}
+                value={descendantId}
+                onChange={(event) => setDescendantId(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="tool-actions">
+            <button
+              type="submit"
+              className="btn btn-secondary tool-button"
+              disabled={busyCheck !== null}
+            >
+              {busyCheck === 'descendant' ? (
+                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <GitBranch size={16} aria-hidden="true" />
+              )}
+              <span>Проверить родство</span>
+            </button>
+          </div>
+        </form>
+        {descendantResult && (
+          <p className="tool-answer" data-answer={descendantResult.isDescendant}>
+            {descendantResult.isDescendant
+              ? `${descendantResult.descendantId} является потомком ${descendantResult.ancestorId} в иерархии ГАР.`
+              : `${descendantResult.descendantId} не является потомком ${descendantResult.ancestorId}.`}
+          </p>
+        )}
+      </div>
+
+      <div className="tool-subsection">
+        <h4 className="tool-subheading">Есть ли дочерние объекты</h4>
+        <form className="gar-tool-form" onSubmit={checkChildren} noValidate>
+          <div className="tool-field-row">
+            <div className="tool-field">
+              <label htmlFor="gar-parent-id">ID родителя</label>
+              <input
+                id="gar-parent-id"
+                className="tool-input"
+                type="number"
+                min={1}
+                value={parentId}
+                onChange={(event) => setParentId(event.target.value)}
+              />
+            </div>
+            <div className="tool-field">
+              <label htmlFor="gar-up-to-level">До уровня</label>
+              <input
+                id="gar-up-to-level"
+                className="tool-input"
+                type="number"
+                min={1}
+                max={17}
+                value={upToLevel}
+                onChange={(event) => setUpToLevel(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="tool-actions">
+            <button
+              type="submit"
+              className="btn btn-secondary tool-button"
+              disabled={busyCheck !== null}
+            >
+              {busyCheck === 'children' ? (
+                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <GitBranch size={16} aria-hidden="true" />
+              )}
+              <span>Проверить дочерние</span>
+            </button>
+          </div>
+        </form>
+        {childrenResult && (
+          <p className="tool-answer" data-answer={childrenResult.hasDescendants}>
+            {childrenResult.hasDescendants
+              ? `У объекта ${childrenResult.parentId} есть дочерние объекты до уровня ${childrenResult.upToLevel}.`
+              : `У объекта ${childrenResult.parentId} нет дочерних объектов до уровня ${childrenResult.upToLevel}.`}
+          </p>
+        )}
+      </div>
+
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+    </article>
+  )
+}
+
+function GarIndexTool() {
+  const [status, setStatus] = useState<GarIndexStatusResponse | null>(null)
+  const [changes, setChanges] = useState<GarIndexChange[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [refreshResult, setRefreshResult] = useState<GarIndexRefreshResponse | null>(null)
+  const [lookupGuid, setLookupGuid] = useState('')
+  const [lookupResult, setLookupResult] = useState<GarAddressObject | null>(null)
+  const [lookupError, setLookupError] = useState<string | null>(null)
+  const [lookupBusy, setLookupBusy] = useState(false)
+
+  const loadData = useCallback(async (signal?: AbortSignal) => {
+    const [nextStatus, nextChanges] = await Promise.all([
+      apiClient.getGarIndexStatus(signal),
+      apiClient.getGarIndexChanges(10, signal),
+    ])
+    setStatus(nextStatus)
+    setChanges(nextChanges.items)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void loadData(controller.signal)
+        .catch((caught: unknown) => {
+          if (!controller.signal.aborted) {
+            setError(getErrorMessage(caught))
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLoading(false)
+          }
+        })
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [loadData])
+
+  async function handleRefresh() {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await apiClient.refreshGarIndex()
+      setRefreshResult(result)
+      await loadData()
+    } catch (caught: unknown) {
+      setError(getErrorMessage(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleLookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const guid = lookupGuid.trim()
+    if (!guid) {
+      setLookupError('Укажите GUID объекта.')
+      return
+    }
+
+    setLookupBusy(true)
+    setLookupError(null)
+    try {
+      setLookupResult(await apiClient.getGarIndexObject(guid))
+    } catch (caught: unknown) {
+      setLookupResult(null)
+      setLookupError(getErrorMessage(caught))
+    } finally {
+      setLookupBusy(false)
+    }
+  }
+
+  return (
+    <article className="card gar-tool-card" aria-labelledby="gar-index-heading">
+      <ToolHeader
+        icon={<Database size={18} />}
+        titleId="gar-index-heading"
+        title="Локальный индекс"
+        text="Хранит объекты, которые уже встречались в запросах. Это не полная офлайн-копия ГАР."
+      />
+
+      {loading && <p className="tool-note">Загружаем состояние индекса…</p>}
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {status && (
+        <>
+          <div className="index-stats" aria-label="Состояние локального индекса">
+            <div className="index-stat">
+              <span>Объектов</span>
+              <strong>{status.indexedObjects}</strong>
+            </div>
+            <div className="index-stat">
+              <span>Изменений</span>
+              <strong>{status.changeCount}</strong>
+            </div>
+            <div className="index-stat">
+              <span>Интервал, мин</span>
+              <strong>{status.refreshIntervalMinutes}</strong>
+            </div>
+          </div>
+
+          <p className="tool-note">
+            {status.enabled
+              ? status.lastRefreshAt
+                ? `Последнее обновление: ${formatDateTime(status.lastRefreshAt)}.`
+                : 'Обновление ещё не выполнялось.'
+              : 'Локальный индекс отключён настройками.'}
+            {status.lastRefreshSucceeded === false && status.lastRefreshError
+              ? ` Последняя проверка завершилась с ошибкой: ${status.lastRefreshError}`
+              : ''}
+          </p>
+
+          <div className="tool-actions">
+            <button
+              type="button"
+              className="btn btn-secondary tool-button"
+              onClick={() => void handleRefresh()}
+              disabled={busy || !status.enabled}
+            >
+              {busy ? (
+                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw size={16} aria-hidden="true" />
+              )}
+              <span>{busy ? 'Обновляем…' : 'Обновить индекс'}</span>
+            </button>
+          </div>
+
+          {refreshResult && (
+            <p className="tool-answer" data-answer={refreshResult.failed === 0}>
+              Проверено: {refreshResult.checked}, обновлено: {refreshResult.updated}, без изменений:{' '}
+              {refreshResult.unchanged}, ошибок: {refreshResult.failed}.
+            </p>
+          )}
+        </>
+      )}
+
+      {status && (
+        <>
+          <h4 className="tool-subheading">Последние изменения</h4>
+          {changes.length === 0 ? (
+            <p className="tool-empty">
+              Журнал пока пуст. Проверьте адрес по ГАР или найдите объект — индекс наполнится.
+            </p>
+          ) : (
+            <ul className="index-changes">
+              {changes.map((change) => (
+                <li key={change.id} className="index-change" data-type={change.changeType}>
+                  <div className="index-change__head">
+                    <span className="index-change__type">{CHANGE_LABELS[change.changeType]}</span>
+                    <time dateTime={change.changedAt}>{formatDateTime(change.changedAt)}</time>
+                  </div>
+                  <span className="index-change__name">
+                    {change.fullName ?? 'Объект ГАР'}
+                  </span>
+                  <code>{change.objectGuid}</code>
+                  {change.changedFields.length > 0 && (
+                    <span className="index-change__fields">
+                      Изменено: {change.changedFields.join(', ')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form className="gar-tool-form tool-lookup" onSubmit={handleLookup} noValidate>
+            <h4 className="tool-subheading">Объект по GUID из индекса</h4>
+            <div className="tool-field">
+              <label htmlFor="gar-index-guid">GUID в локальном индексе</label>
+              <input
+                id="gar-index-guid"
+                className="tool-input"
+                type="text"
+                value={lookupGuid}
+                onChange={(event) => setLookupGuid(event.target.value)}
+                placeholder="cb983f95-4865-4320-bba0-ab6edc396ba5"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+            <div className="tool-actions">
+              <button
+                type="submit"
+                className="btn btn-secondary tool-button"
+                disabled={lookupBusy}
+              >
+                {lookupBusy ? (
+                  <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                ) : (
+                  <Search size={16} aria-hidden="true" />
+                )}
+                <span>{lookupBusy ? 'Ищем…' : 'Найти в индексе'}</span>
+              </button>
+            </div>
+          </form>
+
+          {lookupError && (
+            <p className="tool-error" role="alert">
+              {lookupError}
+            </p>
+          )}
+          {lookupResult && (
+            <div className="tool-results">
+              <div className="tool-result">
+                <GarObjectDetails object={lookupResult} confidence={null} />
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </article>
+  )
+}
+
+interface ToolHeaderProps {
+  icon: ReactNode
+  titleId: string
+  title: string
+  text: string
+}
+
+function ToolHeader({ icon, titleId, title, text }: ToolHeaderProps) {
+  return (
+    <header className="gar-tool__head">
+      <span className="gar-tool__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div>
+        <h3 id={titleId}>{title}</h3>
+        <p>{text}</p>
+      </div>
+    </header>
+  )
+}
+
+interface ToolResultsProps {
+  items: GarAddressObject[]
+  empty: string
+  hasMore?: boolean
+}
+
+function ToolResults({ items, empty, hasMore = false }: ToolResultsProps) {
+  if (items.length === 0) {
+    return <p className="tool-empty">{empty}</p>
+  }
+
+  return (
+    <div className="tool-results">
+      {items.map((item, index) => (
+        <details className="tool-result" key={item.objectGuid} open={index === 0}>
+          <summary className="tool-result__summary">
+            <span className="tool-result__name">{item.fullName ?? 'Объект ГАР'}</span>
+            <span className="tool-result__meta">ID {item.objectId}</span>
+          </summary>
+          <div className="tool-result__body">
+            <GarObjectDetails object={item} confidence={null} />
+          </div>
+        </details>
+      ))}
+      {hasMore && (
+        <p className="tool-note">
+          Показаны первые {items.length} из найденных объектов. Увеличьте лимит или уточните
+          фильтр.
+        </p>
+      )}
+    </div>
+  )
+}

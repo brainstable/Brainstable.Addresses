@@ -11,6 +11,7 @@ import { AddressResult } from './components/AddressResult'
 import { EmptyState } from './components/EmptyState'
 import { ErrorPanel } from './components/ErrorPanel'
 import { GeocodePanel } from './components/GeocodePanel'
+import { GarTools } from './components/GarTools'
 import { HistoryList } from './components/HistoryList'
 import { LoadingCard } from './components/LoadingCard'
 import { MapPlaceholder, type MapPlaceholderState } from './components/MapPlaceholder'
@@ -255,6 +256,9 @@ export default function App() {
           </a>
 
           <nav className="site-nav" aria-label="Основная навигация">
+            <a className="header-link" href="#gar-tools">
+              Инструменты ГАР
+            </a>
             <a className="header-link" href="/docs" target="_blank" rel="noreferrer">
               API и документация
               <ArrowUpRight size={15} aria-hidden="true" />
@@ -347,6 +351,8 @@ export default function App() {
             )}
           </div>
         </div>
+
+        <GarTools />
 
         {history.length > 0 && (
           <HistoryList

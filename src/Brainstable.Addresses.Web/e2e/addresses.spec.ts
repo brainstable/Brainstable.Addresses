@@ -37,6 +37,7 @@ async function mockBackend(
     geocode?: AddressHandler
     gar?: AddressHandler
     hints?: (query: string) => MockResult
+    cadastral?: () => MockResult
   } = {},
 ): Promise<BackendMock> {
   const calls: BackendMock = {
@@ -69,6 +70,34 @@ async function mockBackend(
       status: 200,
       body: { query, hints: [] },
     }
+    await fulfillResult(route, result)
+  })
+
+  await page.route('**/api/v1/gar/index/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/status')) {
+      await fulfillResult(route, {
+        body: {
+          enabled: true,
+          indexedObjects: 0,
+          changeCount: 0,
+          lastRefreshAt: null,
+          lastRefreshSucceeded: null,
+          lastRefreshError: null,
+          refreshIntervalMinutes: 360,
+        },
+      })
+      return
+    }
+    if (url.pathname.endsWith('/changes')) {
+      await fulfillResult(route, { body: { items: [] } })
+      return
+    }
+    await route.fulfill({ status: 404, body: 'Not found' })
+  })
+
+  await page.route('**/api/v1/gar/objects/by-cadastral-number**', async (route) => {
+    const result = handlers.cadastral?.() ?? { status: 404, body: {} }
     await fulfillResult(route, result)
   })
 
@@ -364,4 +393,33 @@ test('карточка ГАР на мобильной версии не созд
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0)
+})
+
+test('показывает дополнительные инструменты ГАР и ищет по кадастровому номеру', async ({
+  page,
+}) => {
+  await mockBackend(page, {
+    cadastral: () => ({
+      body: { items: [garFixture.gar.candidates[0].object] },
+    }),
+  })
+  await page.goto('/')
+
+  await expect(page.getByRole('heading', { name: 'Работа с реестром ГАР' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Локальный индекс' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Инструменты ГАР' })).toBeVisible()
+
+  await page.getByLabel('Кадастровый номер', { exact: true }).fill('77:01:0001005:1026')
+  await page
+    .locator('.gar-tool-card')
+    .filter({ hasText: 'По кадастровому номеру' })
+    .getByRole('button', { name: 'Найти объект', exact: true })
+    .click()
+
+  await expect(
+    page
+      .locator('.gar-tool-card')
+      .filter({ hasText: 'По кадастровому номеру' })
+      .locator('.gar-guid code'),
+  ).toHaveText('cb983f95-4865-4320-bba0-ab6edc396ba5')
 })

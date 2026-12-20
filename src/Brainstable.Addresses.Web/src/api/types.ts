@@ -138,6 +138,75 @@ export interface GarHintsResponse {
   hints: GarHint[]
 }
 
+export interface GarItemsRequest {
+  path?: string
+  namePart?: string
+  addressLevel?: number
+  includeDescendants?: boolean
+  includeHist?: boolean
+  limit?: number
+}
+
+export interface GarItemsResponse {
+  items: GarAddressObject[]
+  hasMore: boolean
+}
+
+export interface GarCadastralLookupResponse {
+  items: GarAddressObject[]
+}
+
+export interface GarDescendantCheckResponse {
+  ancestorId: number
+  descendantId: number
+  isDescendant: boolean
+}
+
+export interface GarHasDescendantsResponse {
+  parentId: number
+  upToLevel: number
+  hasDescendants: boolean
+}
+
+export type GarIndexChangeType = 'discovered' | 'updated' | 'archived' | 'reactivated'
+
+export interface GarIndexChange {
+  id: number
+  objectGuid: string
+  objectId: number
+  fullName: string | null
+  changedAt: string
+  changeType: GarIndexChangeType
+  changedFields: string[]
+  isActive: boolean
+  source: string
+}
+
+export interface GarIndexChangesResponse {
+  items: GarIndexChange[]
+}
+
+export interface GarIndexStatusResponse {
+  enabled: boolean
+  indexedObjects: number
+  changeCount: number
+  lastRefreshAt: string | null
+  lastRefreshSucceeded: boolean | null
+  lastRefreshError: string | null
+  refreshIntervalMinutes: number
+}
+
+export interface GarIndexRefreshResponse {
+  refreshedAt: string
+  checked: number
+  updated: number
+  archived: number
+  reactivated: number
+  unchanged: number
+  failed: number
+  error: string | null
+}
+
 export type GeocodePrecision =
   | 'unknown'
   | 'country'

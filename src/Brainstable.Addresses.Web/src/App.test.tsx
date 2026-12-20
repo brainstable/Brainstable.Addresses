@@ -43,6 +43,14 @@ function mockApi(
     geocode?: FetchHandler
     gar?: FetchHandler
     hints?: FetchHandler
+    cadastral?: FetchHandler
+    items?: FetchHandler
+    isDescendant?: FetchHandler
+    hasDescendants?: FetchHandler
+    indexStatus?: FetchHandler
+    indexChanges?: FetchHandler
+    indexRefresh?: FetchHandler
+    indexObject?: FetchHandler
   } = {},
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -65,6 +73,53 @@ function mockApi(
       return handlers.hints
         ? handlers.hints(init)
         : createMockResponse(200, { query: 'Москва', hints: [] })
+    }
+    if (url === '/api/v1/gar/index/status') {
+      return handlers.indexStatus
+        ? handlers.indexStatus(init)
+        : createMockResponse(200, {
+            enabled: true,
+            indexedObjects: 0,
+            changeCount: 0,
+            lastRefreshAt: null,
+            lastRefreshSucceeded: null,
+            lastRefreshError: null,
+            refreshIntervalMinutes: 360,
+          })
+    }
+    if (url === '/api/v1/gar/index/changes?limit=10') {
+      return handlers.indexChanges
+        ? handlers.indexChanges(init)
+        : createMockResponse(200, { items: [] })
+    }
+    if (url === '/api/v1/gar/index/refresh') {
+      return handlers.indexRefresh
+        ? handlers.indexRefresh(init)
+        : createMockResponse(200, {
+            refreshedAt: '2026-12-20T08:44:00Z',
+            checked: 0,
+            updated: 0,
+            archived: 0,
+            reactivated: 0,
+            unchanged: 0,
+            failed: 0,
+            error: null,
+          })
+    }
+    if (url.startsWith('/api/v1/gar/index/objects/')) {
+      return handlers.indexObject ? handlers.indexObject(init) : createMockResponse(404, {})
+    }
+    if (url.startsWith('/api/v1/gar/objects/by-cadastral-number?')) {
+      return handlers.cadastral ? handlers.cadastral(init) : createMockResponse(404, {})
+    }
+    if (url === '/api/v1/gar/items') {
+      return handlers.items ? handlers.items(init) : createMockResponse(404, {})
+    }
+    if (url.startsWith('/api/v1/gar/hierarchy/is-descendant?')) {
+      return handlers.isDescendant ? handlers.isDescendant(init) : createMockResponse(404, {})
+    }
+    if (url.startsWith('/api/v1/gar/hierarchy/has-descendants?')) {
+      return handlers.hasDescendants ? handlers.hasDescendants(init) : createMockResponse(404, {})
     }
     return createMockResponse(404, { title: 'Не найдено', code: 'HTTP_404' })
   })
@@ -521,5 +576,166 @@ describe('App', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).toBeInTheDocument()
     expect(callsTo(fetchMock, '/api/v1/addresses/gar/match')).toHaveLength(0)
+  })
+
+  it('показывает инструменты ГАР и ищет объект по кадастровому номеру', async () => {
+    const fetchMock = mockApi({
+      cadastral: () =>
+        createMockResponse(200, { items: [garFixture.gar.candidates[0].object] }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(screen.getByRole('heading', { name: 'Работа с реестром ГАР' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'По кадастровому номеру' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Инструменты ГАР' })).toHaveAttribute(
+      'href',
+      '#gar-tools',
+    )
+
+    await user.type(screen.getByLabelText('Кадастровый номер'), '77:01:0001005:1026')
+    await user.click(screen.getByRole('button', { name: 'Найти объект' }))
+
+    expect(
+      await screen.findByText('cb983f95-4865-4320-bba0-ab6edc396ba5'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Центральный федеральный округ (ЦФО)')).toBeInTheDocument()
+    const call = fetchMock.mock.calls.find((item) =>
+      String(item[0]).startsWith('/api/v1/gar/objects/by-cadastral-number?'),
+    )
+    expect(String(call?.[0])).toContain(
+      'cadastralNumber=77%3A01%3A0001005%3A1026',
+    )
+  })
+
+  it('ищет объекты в каталоге ГАР по примеру пути', async () => {
+    const fetchMock = mockApi({
+      items: () =>
+        createMockResponse(200, {
+          items: [garFixture.gar.candidates[0].object],
+          hasMore: true,
+        }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.click(screen.getByRole('button', { name: 'Пример: дома села Чигорак' }))
+    await user.click(screen.getByRole('button', { name: 'Показать объекты' }))
+
+    expect(await screen.findByText(/Показаны первые 1 из найденных объектов/)).toBeInTheDocument()
+    expect(screen.getByText('Центральный федеральный округ (ЦФО)')).toBeInTheDocument()
+    const calls = callsTo(fetchMock, '/api/v1/gar/items')
+    expect(calls).toHaveLength(1)
+    expect(requestBody(calls[0])).toEqual({
+      path: '563094.568057.569003.629541',
+      addressLevel: 10,
+      includeDescendants: false,
+      includeHist: false,
+      limit: 5,
+    })
+  })
+
+  it('проверяет иерархию ГАР и наличие дочерних объектов', async () => {
+    const fetchMock = mockApi({
+      isDescendant: () =>
+        createMockResponse(200, {
+          ancestorId: 1405113,
+          descendantId: 57156938,
+          isDescendant: true,
+        }),
+      hasDescendants: () =>
+        createMockResponse(200, {
+          parentId: 1405113,
+          upToLevel: 10,
+          hasDescendants: true,
+        }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.click(screen.getByRole('button', { name: 'Проверить родство' }))
+    expect(
+      await screen.findByText('57156938 является потомком 1405113 в иерархии ГАР.'),
+    ).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) =>
+      String(call[0]).startsWith(
+        '/api/v1/gar/hierarchy/is-descendant?ancestorId=1405113&descendantId=57156938',
+      ),
+    )).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Проверить дочерние' }))
+    expect(
+      await screen.findByText('У объекта 1405113 есть дочерние объекты до уровня 10.'),
+    ).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some((call) =>
+      String(call[0]).startsWith(
+        '/api/v1/gar/hierarchy/has-descendants?parentId=1405113&upToLevel=10',
+      ),
+    )).toBe(true)
+  })
+
+  it('показывает локальный индекс, обновляет его и находит сохранённый объект', async () => {
+    const garObject = garFixture.gar.candidates[0].object
+    const fetchMock = mockApi({
+      indexStatus: () =>
+        createMockResponse(200, {
+          enabled: true,
+          indexedObjects: 1,
+          changeCount: 1,
+          lastRefreshAt: '2026-12-20T08:44:00Z',
+          lastRefreshSucceeded: true,
+          lastRefreshError: null,
+          refreshIntervalMinutes: 360,
+        }),
+      indexChanges: () =>
+        createMockResponse(200, {
+          items: [
+            {
+              id: 1,
+              objectGuid: garObject.objectGuid,
+              objectId: garObject.objectId,
+              fullName: garObject.fullName,
+              changedAt: '2026-12-20T08:44:00Z',
+              changeType: 'discovered',
+              changedFields: ['object'],
+              isActive: true,
+              source: 'match',
+            },
+          ],
+        }),
+      indexRefresh: () =>
+        createMockResponse(200, {
+          refreshedAt: '2026-12-20T08:45:00Z',
+          checked: 1,
+          updated: 1,
+          archived: 0,
+          reactivated: 0,
+          unchanged: 0,
+          failed: 0,
+          error: null,
+        }),
+      indexObject: () => createMockResponse(200, garObject),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(await screen.findByText('Обнаружен')).toBeInTheDocument()
+    expect(screen.getByText(garObject.fullName!)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('GUID в локальном индексе'), garObject.objectGuid)
+    await user.click(screen.getByRole('button', { name: 'Найти в индексе' }))
+    expect(
+      await screen.findByRole('button', { name: 'Копировать GUID объекта ГАР' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Обновить индекс' }))
+    expect(
+      await screen.findByText(/Проверено: 1, обновлено: 1, без изменений: 0, ошибок: 0\./),
+    ).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/gar/index/refresh')).toHaveLength(1)
   })
 })

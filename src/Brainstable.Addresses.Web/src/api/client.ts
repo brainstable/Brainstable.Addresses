@@ -1,6 +1,15 @@
 import type {
   ApiProblem,
+  GarCadastralLookupResponse,
+  GarDescendantCheckResponse,
+  GarHasDescendantsResponse,
   GarHintsResponse,
+  GarIndexChangesResponse,
+  GarIndexRefreshResponse,
+  GarIndexStatusResponse,
+  GarItemsRequest,
+  GarItemsResponse,
+  GarAddressObject,
   GarMatchResponse,
   GeocodeAddressResponse,
   HealthResponse,
@@ -178,6 +187,78 @@ export const apiClient = {
   getGarHints(query: string, signal?: AbortSignal): Promise<GarHintsResponse> {
     const search = new URLSearchParams({ query }).toString()
     return request<GarHintsResponse>(`/api/v1/gar/hints?${search}`, { signal })
+  },
+
+  getGarItems(requestBody: GarItemsRequest, signal?: AbortSignal): Promise<GarItemsResponse> {
+    return request<GarItemsResponse>('/api/v1/gar/items', {
+      method: 'POST',
+      body: requestBody,
+      signal,
+    })
+  },
+
+  getGarByCadastralNumber(
+    cadastralNumber: string,
+    signal?: AbortSignal,
+  ): Promise<GarCadastralLookupResponse> {
+    const search = new URLSearchParams({ cadastralNumber }).toString()
+    return request<GarCadastralLookupResponse>(
+      `/api/v1/gar/objects/by-cadastral-number?${search}`,
+      { signal },
+    )
+  },
+
+  isGarDescendant(
+    ancestorId: number,
+    descendantId: number,
+    signal?: AbortSignal,
+  ): Promise<GarDescendantCheckResponse> {
+    const search = new URLSearchParams({
+      ancestorId: String(ancestorId),
+      descendantId: String(descendantId),
+    }).toString()
+    return request<GarDescendantCheckResponse>(`/api/v1/gar/hierarchy/is-descendant?${search}`, {
+      signal,
+    })
+  },
+
+  hasGarDescendants(
+    parentId: number,
+    upToLevel: number,
+    signal?: AbortSignal,
+  ): Promise<GarHasDescendantsResponse> {
+    const search = new URLSearchParams({
+      parentId: String(parentId),
+      upToLevel: String(upToLevel),
+    }).toString()
+    return request<GarHasDescendantsResponse>(
+      `/api/v1/gar/hierarchy/has-descendants?${search}`,
+      { signal },
+    )
+  },
+
+  getGarIndexStatus(signal?: AbortSignal): Promise<GarIndexStatusResponse> {
+    return request<GarIndexStatusResponse>('/api/v1/gar/index/status', { signal })
+  },
+
+  getGarIndexChanges(limit = 20, signal?: AbortSignal): Promise<GarIndexChangesResponse> {
+    return request<GarIndexChangesResponse>(`/api/v1/gar/index/changes?limit=${limit}`, {
+      signal,
+    })
+  },
+
+  refreshGarIndex(signal?: AbortSignal): Promise<GarIndexRefreshResponse> {
+    return request<GarIndexRefreshResponse>('/api/v1/gar/index/refresh', {
+      method: 'POST',
+      signal,
+    })
+  },
+
+  getGarIndexObject(objectGuid: string, signal?: AbortSignal): Promise<GarAddressObject> {
+    return request<GarAddressObject>(
+      `/api/v1/gar/index/objects/${encodeURIComponent(objectGuid)}`,
+      { signal },
+    )
   },
 
   checkHealth(signal?: AbortSignal): Promise<HealthResponse> {

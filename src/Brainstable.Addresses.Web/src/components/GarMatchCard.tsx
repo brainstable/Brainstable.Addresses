@@ -151,7 +151,7 @@ interface GarObjectDetailsProps {
   confidence: number | null
 }
 
-function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
+export function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
   const details = object.addressDetails
   const kladrCode =
     object.kladrCode ??
