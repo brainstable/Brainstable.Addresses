@@ -207,6 +207,36 @@ export interface GarIndexRefreshResponse {
   error: string | null
 }
 
+export interface PostalOffice {
+  index: string
+  opsName: string | null
+  opsType: string | null
+  opsSubm: string | null
+  region: string | null
+  autonom: string | null
+  area: string | null
+  city: string | null
+  city1: string | null
+  actDate: string | null
+  indexOld: string | null
+}
+
+export interface PostalCodeLookupResponse {
+  index: string
+  offices: PostalOffice[]
+  referenceUpdatedAt: string | null
+}
+
+export interface PostalReferenceStatusResponse {
+  enabled: boolean
+  recordCount: number
+  lastRefreshAt: string | null
+  lastRefreshSucceeded: boolean | null
+  lastRefreshError: string | null
+  sourceUrl: string | null
+  refreshIntervalMinutes: number
+}
+
 export type GeocodePrecision =
   | 'unknown'
   | 'country'

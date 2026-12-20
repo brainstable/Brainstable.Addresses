@@ -15,6 +15,8 @@ import type {
   HealthResponse,
   MinPrecisionOption,
   NormalizeAddressResponse,
+  PostalCodeLookupResponse,
+  PostalReferenceStatusResponse,
 } from './types'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
@@ -259,6 +261,24 @@ export const apiClient = {
       `/api/v1/gar/index/objects/${encodeURIComponent(objectGuid)}`,
       { signal },
     )
+  },
+
+  getPostalCode(index: string, signal?: AbortSignal): Promise<PostalCodeLookupResponse> {
+    return request<PostalCodeLookupResponse>(
+      `/api/v1/postal-codes/${encodeURIComponent(index)}`,
+      { signal },
+    )
+  },
+
+  getPostalReferenceStatus(signal?: AbortSignal): Promise<PostalReferenceStatusResponse> {
+    return request<PostalReferenceStatusResponse>('/api/v1/postal-codes/status', { signal })
+  },
+
+  refreshPostalReference(signal?: AbortSignal): Promise<PostalReferenceStatusResponse> {
+    return request<PostalReferenceStatusResponse>('/api/v1/postal-codes/refresh', {
+      method: 'POST',
+      signal,
+    })
   },
 
   checkHealth(signal?: AbortSignal): Promise<HealthResponse> {

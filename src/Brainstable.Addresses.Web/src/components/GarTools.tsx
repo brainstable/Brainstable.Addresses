@@ -13,6 +13,7 @@ import {
   Landmark,
   List as ListIcon,
   LoaderCircle,
+  Mail,
   RefreshCw,
   Search,
 } from 'lucide-react'
@@ -29,6 +30,9 @@ import type {
   GarIndexStatusResponse,
   GarItemsResponse,
   GarMatchResult,
+  PostalCodeLookupResponse,
+  PostalOffice,
+  PostalReferenceStatusResponse,
 } from '../api/types'
 import { GarMatchCard, GarObjectDetails } from './GarMatchCard'
 
@@ -89,6 +93,7 @@ export function GarTools() {
       <GarAutocompleteTool />
 
       <div className="gar-tools__grid">
+        <GarPostalTool />
         <GarCadastralTool />
         <GarCatalogTool />
         <GarHierarchyTool />
@@ -338,6 +343,262 @@ function GarAutocompleteTool() {
       )}
     </article>
   )
+}
+
+function GarPostalTool() {
+  const [postalIndex, setPostalIndex] = useState('')
+  const [result, setResult] = useState<PostalCodeLookupResponse | null>(null)
+  const [status, setStatus] = useState<PostalReferenceStatusResponse | null>(null)
+  const [statusError, setStatusError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void apiClient
+      .getPostalReferenceStatus(controller.signal)
+      .then((nextStatus) => {
+        if (!controller.signal.aborted) {
+          setStatus(nextStatus)
+          setStatusError(null)
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setStatusError(getErrorMessage(caught))
+        }
+      })
+
+    return () => controller.abort()
+  }, [])
+
+  function handleIndexChange(value: string) {
+    setPostalIndex(value.replace(/\D/g, '').slice(0, 6))
+    setError(null)
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!/^\d{6}$/.test(postalIndex)) {
+      setError('Введите почтовый индекс из шести цифр.')
+      setResult(null)
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    setResult(null)
+    try {
+      setResult(await apiClient.getPostalCode(postalIndex))
+    } catch (caught: unknown) {
+      setError(getErrorMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true)
+    setStatusError(null)
+    try {
+      setStatus(await apiClient.refreshPostalReference())
+    } catch (caught: unknown) {
+      setStatusError(getErrorMessage(caught))
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  return (
+    <article className="card gar-tool-card" aria-labelledby="gar-postal-heading">
+      <ToolHeader
+        icon={<Mail size={18} />}
+        titleId="gar-postal-heading"
+        title="Поиск по почтовому индексу"
+        text="Найдите объекты почтовой связи и территорию по эталонному справочнику Почты России."
+      />
+
+      {status && (
+        <p className="postal-status">
+          {status.enabled
+            ? status.recordCount > 0
+              ? `Записей в справочнике: ${status.recordCount.toLocaleString('ru-RU')}${
+                  status.lastRefreshAt
+                    ? ` · обновлён ${formatDateTime(status.lastRefreshAt)}`
+                    : ''
+                }`
+              : 'Справочник ещё не загружен. Нажмите «Обновить справочник» или подождите завершения фоновой загрузки.'
+            : 'Работа со справочником отключена в настройках сервера.'}
+        </p>
+      )}
+
+      {status?.lastRefreshSucceeded === false && (
+        <p className="tool-error" role="alert">
+          Последнее обновление не удалось:{' '}
+          {status.lastRefreshError ?? 'неизвестная ошибка'}.
+        </p>
+      )}
+
+      {statusError && (
+        <p className="tool-error" role="alert">
+          {statusError}
+        </p>
+      )}
+
+      <form className="gar-tool-form" onSubmit={handleSubmit} noValidate>
+        <div className="tool-field">
+          <label htmlFor="postal-index-input">Почтовый индекс</label>
+          <input
+            id="postal-index-input"
+            className="tool-input postal-index-input"
+            type="text"
+            inputMode="numeric"
+            pattern="\d{6}"
+            maxLength={6}
+            value={postalIndex}
+            onChange={(event) => handleIndexChange(event.target.value)}
+            placeholder="Например, 125009"
+            autoComplete="off"
+            aria-describedby="postal-index-hint"
+          />
+        </div>
+        <p className="tool-note postal-hint" id="postal-index-hint">
+          Шесть цифр. Например, 125009 — Москва 9.
+        </p>
+
+        <div className="tool-actions">
+          <button type="submit" className="btn btn-primary tool-button" disabled={loading}>
+            {loading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Search size={16} aria-hidden="true" />
+            )}
+            <span>{loading ? 'Ищем…' : 'Найти по индексу'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary tool-button"
+            onClick={handleRefresh}
+            disabled={refreshing || status?.enabled === false}
+          >
+            {refreshing ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={16} aria-hidden="true" />
+            )}
+            <span>{refreshing ? 'Обновляем…' : 'Обновить справочник'}</span>
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {result && (
+        <div className="postal-results">
+          <p className="postal-results__count">
+            Индекс {result.index}: объектов почтовой связи — {result.offices.length}
+          </p>
+          <div className="postal-results__list">
+            {result.offices.map((office, officeIndex) => (
+              <PostalOfficeCard
+                key={`${office.index}-${office.opsSubm ?? ''}-${officeIndex}`}
+                office={office}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      <p className="tool-note">
+        Источник:{' '}
+        <a
+          href="https://info.pochta.ru/support/database/ops"
+          target="_blank"
+          rel="noreferrer"
+        >
+          эталонный справочник Почты России
+        </a>
+        . Индекс относится к объектам почтовой связи и территории, а не к отдельному дому.
+      </p>
+    </article>
+  )
+}
+
+function PostalOfficeCard({ office }: { office: PostalOffice }) {
+  return (
+    <article className="postal-office">
+      <header className="postal-office__head">
+        <h4>{office.opsName ?? 'Объект почтовой связи'}</h4>
+        {office.opsType && <span className="postal-office__type">{office.opsType}</span>}
+      </header>
+      <dl className="postal-office__facts">
+        {office.region && (
+          <>
+            <dt>Регион</dt>
+            <dd>{office.region}</dd>
+          </>
+        )}
+        {office.autonom && (
+          <>
+            <dt>Автономный округ / область</dt>
+            <dd>{office.autonom}</dd>
+          </>
+        )}
+        {office.area && (
+          <>
+            <dt>Район</dt>
+            <dd>{office.area}</dd>
+          </>
+        )}
+        {office.city && (
+          <>
+            <dt>Город</dt>
+            <dd>{office.city}</dd>
+          </>
+        )}
+        {office.city1 && (
+          <>
+            <dt>Подчинённый населённый пункт</dt>
+            <dd>{office.city1}</dd>
+          </>
+        )}
+        {office.opsSubm && (
+          <>
+            <dt>Вышестоящий индекс</dt>
+            <dd>{office.opsSubm}</dd>
+          </>
+        )}
+        {office.actDate && (
+          <>
+            <dt>Актуализировано</dt>
+            <dd>{formatPostalDate(office.actDate)}</dd>
+          </>
+        )}
+        {office.indexOld && (
+          <>
+            <dt>Прежний индекс</dt>
+            <dd>{office.indexOld}</dd>
+          </>
+        )}
+      </dl>
+    </article>
+  )
+}
+
+function formatPostalDate(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      })
 }
 
 function GarCadastralTool() {

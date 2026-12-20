@@ -2326,6 +2326,99 @@
   background: var(--warning-bg);
 }
 
+.postal-status {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.postal-index-input {
+  max-width: 220px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+.postal-hint {
+  margin-top: -4px;
+  margin-bottom: 2px;
+}
+
+.postal-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.postal-results__count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 620;
+  line-height: 1.45;
+}
+
+.postal-results__list {
+  display: grid;
+  gap: 10px;
+}
+
+.postal-office {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.postal-office__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+
+.postal-office__head h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.83rem;
+  font-weight: 740;
+  line-height: 1.35;
+}
+
+.postal-office__type {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--primary-strong);
+  background: var(--primary-tint);
+  font-size: 0.63rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.postal-office__facts {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.postal-office__facts dt {
+  color: var(--muted);
+}
+
+.postal-office__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
 .tool-subsection {
   margin-top: 17px;
   padding-top: 15px;

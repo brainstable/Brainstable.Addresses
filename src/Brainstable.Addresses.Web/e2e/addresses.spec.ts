@@ -38,6 +38,9 @@ async function mockBackend(
     gar?: AddressHandler
     hints?: (query: string) => MockResult
     cadastral?: () => MockResult
+    postalStatus?: () => MockResult
+    postalLookup?: (index: string) => MockResult
+    postalRefresh?: () => MockResult
   } = {},
 ): Promise<BackendMock> {
   const calls: BackendMock = {
@@ -99,6 +102,60 @@ async function mockBackend(
   await page.route('**/api/v1/gar/objects/by-cadastral-number**', async (route) => {
     const result = handlers.cadastral?.() ?? { status: 404, body: {} }
     await fulfillResult(route, result)
+  })
+
+  await page.route('**/api/v1/postal-codes/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/status')) {
+      await fulfillResult(
+        route,
+        handlers.postalStatus?.() ?? {
+          body: {
+            enabled: true,
+            recordCount: 0,
+            lastRefreshAt: null,
+            lastRefreshSucceeded: null,
+            lastRefreshError: null,
+            sourceUrl: null,
+            refreshIntervalMinutes: 1440,
+          },
+        },
+      )
+      return
+    }
+    if (url.pathname.endsWith('/refresh')) {
+      await fulfillResult(
+        route,
+        handlers.postalRefresh?.() ?? {
+          body: {
+            enabled: true,
+            recordCount: 1,
+            lastRefreshAt: '2026-12-20T09:00:00Z',
+            lastRefreshSucceeded: true,
+            lastRefreshError: null,
+            sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+            refreshIntervalMinutes: 1440,
+          },
+        },
+      )
+      return
+    }
+
+    const index = url.pathname.split('/').pop() ?? ''
+    await fulfillResult(
+      route,
+      handlers.postalLookup?.(index) ?? {
+        status: 404,
+        body: {
+          title: 'Почтовый индекс не найден',
+          status: 404,
+          code: 'POSTAL_CODE_NOT_FOUND',
+          detail: `В справочнике Почты России нет объектов для индекса ${index}.`,
+          instance: url.pathname,
+          traceId: 'trace-e2e',
+        },
+      },
+    )
   })
 
   await page.route('**/api/v1/addresses/**', async (route: Route) => {
@@ -450,4 +507,73 @@ test('форма с подсказками ГАР выбирает адрес и
   await expect(card.locator('.gar-guid code')).toHaveText(
     'cb983f95-4865-4320-bba0-ab6edc396ba5',
   )
+})
+
+test('находит объекты почтовой связи по индексу и обновляет справочник Почты России', async ({
+  page,
+}) => {
+  await mockBackend(page, {
+    postalStatus: () => ({
+      body: {
+        enabled: true,
+        recordCount: 61187,
+        lastRefreshAt: '2026-12-20T08:45:00Z',
+        lastRefreshSucceeded: true,
+        lastRefreshError: null,
+        sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+        refreshIntervalMinutes: 1440,
+      },
+    }),
+    postalLookup: (index) => ({
+      body: {
+        index,
+        referenceUpdatedAt: '2026-12-20T08:45:00Z',
+        offices: [
+          {
+            index,
+            opsName: 'МОСКВА 9',
+            opsType: 'О',
+            opsSubm: '125950',
+            region: 'МОСКВА',
+            autonom: null,
+            area: null,
+            city: null,
+            city1: null,
+            actDate: '2002-04-04',
+            indexOld: null,
+          },
+        ],
+      },
+    }),
+    postalRefresh: () => ({
+      body: {
+        enabled: true,
+        recordCount: 62156,
+        lastRefreshAt: '2026-12-20T09:00:00Z',
+        lastRefreshSucceeded: true,
+        lastRefreshError: null,
+        sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+        refreshIntervalMinutes: 1440,
+      },
+    }),
+  })
+  await page.goto('/')
+
+  const card = page.getByRole('article', { name: 'Поиск по почтовому индексу', exact: true })
+  await expect(card).toBeVisible()
+  await expect(card).toContainText(/Записей в справочнике: 61\s187/)
+
+  const input = card.getByLabel('Почтовый индекс', { exact: true })
+  await input.fill('125009')
+  await card.getByRole('button', { name: 'Найти по индексу', exact: true }).click()
+
+  await expect(card).toContainText('МОСКВА 9')
+  await expect(card).toContainText('125950')
+  await expect(card).toContainText('04.04.2002')
+  await expect(card).toContainText(
+    'Индекс относится к объектам почтовой связи и территории, а не к отдельному дому.',
+  )
+
+  await card.getByRole('button', { name: 'Обновить справочник', exact: true }).click()
+  await expect(card).toContainText(/Записей в справочнике: 62\s156/)
 })

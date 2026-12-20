@@ -51,6 +51,9 @@ function mockApi(
     indexChanges?: FetchHandler
     indexRefresh?: FetchHandler
     indexObject?: FetchHandler
+    postalStatus?: FetchHandler
+    postalLookup?: FetchHandler
+    postalRefresh?: FetchHandler
   } = {},
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -120,6 +123,42 @@ function mockApi(
     }
     if (url.startsWith('/api/v1/gar/hierarchy/has-descendants?')) {
       return handlers.hasDescendants ? handlers.hasDescendants(init) : createMockResponse(404, {})
+    }
+    if (url === '/api/v1/postal-codes/status') {
+      return handlers.postalStatus
+        ? handlers.postalStatus(init)
+        : createMockResponse(200, {
+            enabled: true,
+            recordCount: 0,
+            lastRefreshAt: null,
+            lastRefreshSucceeded: null,
+            lastRefreshError: null,
+            sourceUrl: null,
+            refreshIntervalMinutes: 1440,
+          })
+    }
+    if (url === '/api/v1/postal-codes/refresh') {
+      return handlers.postalRefresh
+        ? handlers.postalRefresh(init)
+        : createMockResponse(200, {
+            enabled: true,
+            recordCount: 1,
+            lastRefreshAt: '2026-12-20T08:50:00Z',
+            lastRefreshSucceeded: true,
+            lastRefreshError: null,
+            sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+            refreshIntervalMinutes: 1440,
+          })
+    }
+    if (/^\/api\/v1\/postal-codes\/\d{6}$/.test(url)) {
+      return handlers.postalLookup
+        ? handlers.postalLookup(init)
+        : createMockResponse(404, {
+            title: 'Почтовый индекс не найден',
+            status: 404,
+            code: 'POSTAL_CODE_NOT_FOUND',
+            detail: 'В справочнике Почты России нет объектов для этого индекса.',
+          })
     }
     return createMockResponse(404, { title: 'Не найдено', code: 'HTTP_404' })
   })
@@ -778,5 +817,87 @@ describe('App', () => {
       await screen.findByText(/Проверено: 1, обновлено: 1, без изменений: 0, ошибок: 0\./),
     ).toBeInTheDocument()
     expect(callsTo(fetchMock, '/api/v1/gar/index/refresh')).toHaveLength(1)
+  })
+
+  it('находит объекты почтовой связи по индексу и обновляет справочник Почты России', async () => {
+    const fetchMock = mockApi({
+      postalStatus: () =>
+        createMockResponse(200, {
+          enabled: true,
+          recordCount: 61187,
+          lastRefreshAt: '2026-12-20T08:45:00Z',
+          lastRefreshSucceeded: true,
+          lastRefreshError: null,
+          sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+          refreshIntervalMinutes: 1440,
+        }),
+      postalLookup: () =>
+        createMockResponse(200, {
+          index: '125009',
+          referenceUpdatedAt: '2026-12-20T08:45:00Z',
+          offices: [
+            {
+              index: '125009',
+              opsName: 'МОСКВА 9',
+              opsType: 'О',
+              opsSubm: '125950',
+              region: 'МОСКВА',
+              autonom: null,
+              area: null,
+              city: null,
+              city1: null,
+              actDate: '2002-04-04',
+              indexOld: null,
+            },
+          ],
+        }),
+      postalRefresh: () =>
+        createMockResponse(200, {
+          enabled: true,
+          recordCount: 62156,
+          lastRefreshAt: '2026-12-20T09:00:00Z',
+          lastRefreshSucceeded: true,
+          lastRefreshError: null,
+          sourceUrl: 'https://www.pochta.ru/assets/P_Indx_test.zip',
+          refreshIntervalMinutes: 1440,
+        }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(await screen.findByText(/Записей в справочнике: 61\s187/)).toBeInTheDocument()
+
+    const input = screen.getByLabelText('Почтовый индекс')
+    await user.type(input, '125009')
+    await user.click(screen.getByRole('button', { name: 'Найти по индексу' }))
+
+    expect(await screen.findByText('МОСКВА 9')).toBeInTheDocument()
+    expect(screen.getByText('125950')).toBeInTheDocument()
+    expect(screen.getByText('04.04.2002')).toBeInTheDocument()
+    expect(screen.getByText('МОСКВА')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/postal-codes/125009')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Обновить справочник' }))
+
+    expect(await screen.findByText(/Записей в справочнике: 62\s156/)).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/postal-codes/refresh')).toHaveLength(1)
+  })
+
+  it('не отправляет запрос почтового индекса, если введено не шесть цифр', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.type(screen.getByLabelText('Почтовый индекс'), '123')
+    await user.click(screen.getByRole('button', { name: 'Найти по индексу' }))
+
+    expect(
+      await screen.findByText('Введите почтовый индекс из шести цифр.'),
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/postal-codes/1')),
+    ).toBe(false)
   })
 })
