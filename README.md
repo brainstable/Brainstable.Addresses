@@ -24,6 +24,8 @@ REST API и веб-интерфейс для нормализации росси
 - Определение координат (WGS 84), точности сопоставления и исходного адреса от геокодера.
 - Обратное геокодирование: ближайший адрес, его компоненты, координаты объекта и расстояние
   по широте и долготе через Nominatim; поддержка GET и POST.
+- Расчёт автомобильного маршрута между двумя точками через OSRM (по умолчанию демо-сервер,
+  базовый URL и профиль настраиваются для собственного экземпляра).
 - Проверка минимально допустимой точности (`minPrecision`).
 - Проверка адреса по официальному API ФИАС/ГАР: статус сопоставления, GUID объекта, ID, иерархия,
   почтовый индекс, ОКТМО, ОКАТО, кадастровый номер, список кандидатов при неоднозначности.
@@ -42,7 +44,8 @@ REST API и веб-интерфейс для нормализации росси
 - Веб-интерфейс: форма с примерами и автодополнением из ГАР, нормализация, проверка по ГАР
   и геокодирование, выбор `minPrecision`, карточка компонентов и предупреждений, карточка ГАР
   с GUID, иерархией, дополнительными реквизитами и выбором кандидата, интерактивная карта Sweety,
-  обратное геокодирование с выбором точки на карте, история запросов в браузере, раздел
+  обратное геокодирование с выбором точки на карте, маршрут между точками с линией OSRM на карте,
+  история запросов в браузере, раздел
   «Работа с реестром ГАР» с формой подсказок и поиском по почтовому индексу,
   адаптивная вёрстка для компьютеров и телефонов.
 
@@ -52,7 +55,8 @@ REST API и веб-интерфейс для нормализации росси
 - Node.js 20.19+ и npm — для сборки и разработки веб-интерфейса (проверено на Node.js 24).
 - Сетевой доступ к Nominatim для эндпоинтов геокодирования, к `fias.nalog.ru` /
   `fias-public-service.nalog.ru` для проверки по ГАР и к `info.pochta.ru` / `www.pochta.ru`
-  для загрузки справочника почтовых индексов. Нормализация работает без сети.
+  для загрузки справочника почтовых индексов, а также к `router.project-osrm.org` для
+  маршрутизации (или к вашему OSRM). Нормализация работает без сети.
 - Права на запись каталога `data/` для локального индекса ГАР и справочника Почты России
   (по умолчанию `src/Brainstable.Addresses.Api/data/gar-index.db` и
   `src/Brainstable.Addresses.Api/data/postal-reference.db`); каталог создаётся автоматически.
@@ -179,7 +183,15 @@ dotnet publish/Brainstable.Addresses.Api.dll
    Для ручного ввода допускается десятичная запятая; подсчитанное расстояние и предпросмотр
    компонентов помогают проверить, насколько точка соответствует адресу.
 
-8. Ниже расположен раздел **«Работа с реестром ГАР»**. Ссылка «Инструменты ГАР»
+8. Ниже расположен раздел **«Маршрут между точками»**. В полях «Широта старта», «Долгота старта»,
+   «Широта финиша» и «Долгота финиша» уже есть пример; можно ввести свои координаты (в том числе
+   с десятичной запятой) и нажать **«Построить маршрут»**. API обращается к OSRM и возвращает
+   расстояние, расчётное время, координаты привязки к дорогам, линию маршрута и шаги. На карте
+   Sweety рисуются линия маршрута и маркеры старта и финиша; масштаб подбирается автоматически.
+   Для длинных маршрутов шаги доступны в раскрывающемся блоке. По умолчанию используется демо-сервер
+   `router.project-osrm.org`; для собственного экземпляра меняется только `Routing:BaseUrl`.
+
+9. Ниже расположен раздел **«Работа с реестром ГАР»**. Ссылка «Инструменты ГАР»
    в шапке прокручивает к нему. В разделе есть отдельная форма **«Поиск адреса с подсказками»**
    и пять карточек:
    - **«Поиск адреса с подсказками»** — ввод от трёх символов, выпадающий список до шести
@@ -259,6 +271,8 @@ Sweety подключён **git-сабмодулем** `vendor/sweety` (тег `
 | `GET` | `/addresses/geocode?address=...&minPrecision=...` | То же, адрес и точность в строке запроса |
 | `GET` | `/addresses/reverse?latitude=...&longitude=...` | Найти ближайший адрес и его компоненты по координатам |
 | `POST` | `/addresses/reverse` | То же, координаты в JSON-теле запроса |
+| `GET` | `/routes?fromLatitude=...&fromLongitude=...&toLatitude=...&toLongitude=...` | Построить маршрут между двумя точками через OSRM |
+| `POST` | `/routes` | То же, две точки в JSON-теле запроса |
 | `POST` | `/addresses/gar/match` | Сопоставить адрес с ГАР через официальный API ФИАС |
 | `GET` | `/gar/objects/{objectGuid}` | Получить объект ГАР по GUID |
 | `GET` | `/gar/hints?query=...` | Подсказки ФИАС по части адреса |
@@ -467,6 +481,88 @@ Content-Type: application/json
 не применяется: клиент получает фактическую точность и сам решает, достаточна ли она.
 Возвращается ближайший объект OpenStreetMap, поэтому результат может быть точкой улицы,
 населённого пункта или организации, а не конкретного дома.
+
+### Маршруты
+
+Маршрут между двумя точками рассчитывается через OSRM — отдельный открытый маршрутизатор,
+который использует данные OpenStreetMap. Nominatim и Maps маршруты не строят.
+
+```http
+GET /api/v1/routes?fromLatitude=55.7558&fromLongitude=37.6173&toLatitude=55.758339&toLongitude=37.61101
+```
+
+Те же точки можно передать в JSON-теле:
+
+```http
+POST /api/v1/routes
+Content-Type: application/json
+
+{
+  "from": { "latitude": 55.7558, "longitude": 37.6173 },
+  "to": { "latitude": 55.758339, "longitude": 37.61101 }
+}
+```
+
+Пример ответа `200 OK` (данные OSRM на момент проверки; массивы `geometry` и `steps` сокращены):
+
+```json
+{
+  "profile": "driving",
+  "provider": "osrm",
+  "from": { "latitude": 55.7558, "longitude": 37.6173 },
+  "to": { "latitude": 55.758339, "longitude": 37.61101 },
+  "snappedFrom": { "latitude": 55.756371, "longitude": 37.616948 },
+  "snappedTo": { "latitude": 55.758693, "longitude": 37.610519 },
+  "distanceMeters": 1782.1,
+  "durationSeconds": 320.7,
+  "geometry": [
+    { "latitude": 55.7558, "longitude": 37.6173 },
+    { "latitude": 55.7583389, "longitude": 37.6110096 }
+  ],
+  "steps": [
+    {
+      "roadName": "Тверская улица",
+      "distanceMeters": 100,
+      "durationSeconds": 20,
+      "maneuverType": "depart",
+      "maneuverModifier": "left"
+    }
+  ]
+}
+```
+
+Поля результата:
+
+| Поле | Описание |
+|---|---|
+| `provider`, `profile` | Провайдер (`osrm`) и профиль расчёта (`driving`, `foot`, `bike` — зависит от экземпляра OSRM) |
+| `from`, `to` | Запрошенные координаты |
+| `snappedFrom`, `snappedTo` | Ближайшие к запрошенным точкам координаты дорожной сети, по которым OSRM построил маршрут |
+| `distanceMeters`, `durationSeconds` | Длина и расчётное время в пути |
+| `geometry` | Последовательность точек линии маршрута (широта/долгота) |
+| `steps` | Шаги: название дороги, длина, время, тип и модификатор манёвра |
+
+Координаты в запросе — широта и долгота. Внутри провайдер передаёт OSRM их в требуемом порядке
+`долгота,широта` и запрашивает `overview=full&geometries=geojson&steps=true`. Ответ OSRM
+кэшируется только средствами браузера/прокси, серверный кэш маршрутов не используется.
+
+По умолчанию `Routing:BaseUrl` указывает на публичный демо-сервер
+`https://router.project-osrm.org/` с профилем `driving`. Демо-сервер подходит для проверки,
+но не даёт SLA и поддерживает фактически только автомобильный профиль (для `foot`/`bike`
+он вернул те же параметры). Для собственного OSRM достаточно изменить `Routing:BaseUrl`
+(и при необходимости `Routing:Profile`); код приложения не меняется. Для сервиса с другим
+HTTP API (например, Valhalla) потребуется своя реализация `IRoutingProvider`.
+
+Ошибки:
+
+| Код | HTTP | Когда |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Не переданы или выходят за диапазон широта/долгота одного из концов |
+| `ROUTING_NOT_FOUND` | 404 | OSRM ответил `NoRoute` или `NoSegment` |
+| `ROUTING_PROVIDER_ERROR` | 502 | OSRM вернул HTTP-ошибку, неожиданный JSON или код ошибки |
+| `ROUTING_BUSY` | 503 | OSRM ограничил частоту запросов (HTTP 429) |
+| `ROUTING_UNAVAILABLE` | 503 | Нет соединения с маршрутизатором |
+| `ROUTING_TIMEOUT` | 504 | OSRM не ответил за `Routing:TimeoutSeconds` |
 
 ### Проверка по ГАР/ФИАС
 
@@ -1037,6 +1133,20 @@ $response.coordinates
 | `Geocoding:MinRequestIntervalMilliseconds` | `1100` | Минимальный интервал между HTTP-запросами к Nominatim, от 0 до 60000 мс |
 | `Geocoding:CacheTtlMinutes` | `1440` | Время жизни кэша в минутах, от 0 до 10080; `0` отключает кэш |
 
+Настройки маршрутизации находятся в секции `Routing` и относятся только к OSRM:
+
+| Параметр | По умолчанию | Назначение |
+|---|---|---|
+| `Routing:BaseUrl` | `https://router.project-osrm.org/` | Базовый URL OSRM; замените на адрес собственного экземпляра, код менять не нужно |
+| `Routing:Profile` | `driving` | Профиль OSRM: `driving`, `foot`, `bike` — зависит от сборки вашего экземпляра; публичный демо-сервер фактически поддерживает только автомобильный |
+| `Routing:TimeoutSeconds` | `15` | Таймаут запроса маршрута, от 1 до 120 секунд |
+
+Например, для собственного OSRM на внутреннем сервере:
+`$env:Routing__BaseUrl = "http://osrm.internal:5000/"`. Адрес должен быть базовым: приложение
+само добавляет `/route/v1/{profile}/...`. Если будущий сервис использует не OSRM-совместимый
+API, нужно реализовать интерфейс `IRoutingProvider` и зарегистрировать его вместо
+`OsrmRoutingProvider`.
+
 Настройки официального API ФИАС находятся в секции `Fias`:
 
 | Параметр | По умолчанию | Назначение |
@@ -1100,10 +1210,12 @@ Brainstable.Addresses/
 │  │  ├─ Controllers/GarController.cs        # проверка по ГАР, подсказки, каталог, иерархия
 │  │  ├─ Controllers/GarIndexController.cs   # локальный индекс и журнал изменений
 │  │  ├─ Controllers/PostalCodesController.cs # поиск объектов почтовой связи по индексу
+│  │  ├─ Controllers/RoutesController.cs     # маршрут между двумя точками
 │  │  ├─ Contracts/AddressContracts.cs       # запросы, ответы, enum точности
 │  │  ├─ Contracts/GarContracts.cs           # контракты проверки по ГАР
 │  │  ├─ Contracts/GarIndexContracts.cs      # контракты локального индекса
 │  │  ├─ Contracts/PostalContracts.cs        # контракты справочника Почты России
+│  │  ├─ Contracts/RoutingContracts.cs       # контракты маршрутов
 │  │  ├─ Errors/                             # ApiException, Problem Details, обработчик исключений
 │  │  ├─ Normalization/
 │  │  │  ├─ AddressNormalizer.cs             # сборка компонентов и канонической строки
@@ -1136,12 +1248,17 @@ Brainstable.Addresses/
 │  │  │  ├─ PostalReferenceSyncService.cs    # загрузка при старте и обновление по интервалу
 │  │  │  ├─ PostalReferenceOptions.cs        # конфигурация справочника
 │  │  │  └─ IPostalReferenceService.cs
+│  │  ├─ Routing/
+│  │  │  ├─ OsrmRoutingProvider.cs           # HTTP-клиент OSRM, маршруты и шаги
+│  │  │  ├─ RoutingService.cs                # проверка координат и вызов провайдера
+│  │  │  ├─ RoutingOptions.cs                # BaseUrl, профиль, таймаут
+│  │  │  └─ RoutingModels.cs                 # IRoutingProvider и модель запроса
 │  │  ├─ Program.cs                          # DI, OpenAPI, Scalar, раздача wwwroot
 │  │  └─ wwwroot/                            # сборка SPA (генерируется npm run build, в Git не входит)
 │  └─ Brainstable.Addresses.Web/
 │     ├─ src/
 │     │  ├─ api/                             # client.ts, types.ts — типизированный клиент API
-│     │  ├─ components/                      # AddressForm, AddressResult, ReverseGeocodeSection, GarTools, AddressMap (Sweety) и др.
+│     │  ├─ components/                      # AddressForm, ReverseGeocodeSection, RouteSection, RouteMap, GarTools и др.
 │     │  ├─ hooks/                           # useApiHealth, useRecentRequests, useCopyToClipboard
 │     │  ├─ utils/labels.ts                  # подписи точности, форматирование координат и времени
 │     │  ├─ test/                            # setup и фикстуры
@@ -1165,6 +1282,10 @@ Brainstable.Addresses/
 полученный адрес из структурированных полей проходит `AddressNormalizer`, а расстояние считается
 по координатам запроса и объекта.
 
+`RoutesController` → `IRoutingService` → `OsrmRoutingProvider` → OSRM (`/route/v1/{profile}/...`)
+→ `RouteResponse`. Базовый URL берётся из `Routing:BaseUrl`, поэтому публичный демо-сервер
+и собственный OSRM взаимозаменяемы без изменения кода.
+
 `GarController` → `FiasAddressService` → `AddressNormalizer` → `FiasClient` →
 `FiasTokenProvider` / `IMemoryCache` → официальный API ФИАС (`SearchAddressItems`,
 `GetAddressItemByGuid`, `GetAddressHint`, `GetAddressItems`, `GetAddressItemByCadastralNumber`,
@@ -1180,9 +1301,10 @@ Brainstable.Addresses/
 `PostalReferenceImporter` → страница Почты России и `Pindx.zip` → `PostalDbfParser` → SQLite.
 
 `Браузер` → React SPA (`src/Brainstable.Addresses.Web`) → `/api/v1/addresses/*` и
-`/api/v1/gar/*`, `/api/v1/postal-codes/*` → `AddressesController` / `GarController` /
-`GarIndexController` / `PostalCodesController` → `AddressNormalizer`, `GeocodingService`,
-`FiasAddressService`, `GarLocalIndex`, `PostalReferenceService`.
+`/api/v1/gar/*`, `/api/v1/postal-codes/*`, `/api/v1/routes` → `AddressesController` / `GarController` /
+`GarIndexController` / `PostalCodesController` / `RoutesController` → `AddressNormalizer`,
+`GeocodingService`, `FiasAddressService`, `GarLocalIndex`, `PostalReferenceService`,
+`OsrmRoutingProvider`.
 
 В production SPA и API обслуживаются одним процессом ASP.NET Core: статические файлы из
 `wwwroot` раздаются middleware `UseStaticFiles`, а запросы `/api/*`, `/docs`, `/openapi/*` и
@@ -1197,7 +1319,7 @@ Brainstable.Addresses/
 dotnet test Brainstable.Addresses.slnx
 ```
 
-Всего 517 тестов API:
+Всего 535 тестов API:
 
 - `AddressNormalizerTests` — правила нормализации, компоненты, предупреждения, ошибки входа
   и автоматическая проверка каждого поддерживаемого сокращения из словаря;
@@ -1208,6 +1330,10 @@ dotnet test Brainstable.Addresses.slnx
   (`village` → `с.`) и расчёт расстояния;
 - `NominatimGeocodingProviderTests` — HTTP-запросы, выбор дома, fallback, кэш, таймаут, 429, 5xx,
   некорректный JSON, ограничитель частоты, reverse-запрос, разбор `address` и кэш координат;
+- `RoutingServiceTests` — валидация координат маршрута, передача профиля, `ROUTING_NOT_FOUND`;
+- `OsrmRoutingProviderTests` — запрос к `/route/v1/{profile}` с порядком `долгота,широта`,
+  разбор геометрии, шагов и waypoints, собственный BaseUrl и профиль, `NoRoute`/`NoSegment`,
+  HTTP-ошибки, таймаут и 429 с `Retry-After`;
 - `FiasClientTests` — получение и кэширование токена, заголовок `master-token`, обновление токена
   после 401, параметры запросов, подсказки, POST-фильтр каталога, кадастровый поиск, проверки
   иерархии, ошибки ФИАС, таймаут, 429, 5xx, некорректный JSON;
@@ -1227,6 +1353,8 @@ dotnet test Brainstable.Addresses.slnx
   обновление и журнал изменений;
 - `ReverseGeocodeApiIntegrationTests` — GET и POST `/api/v1/addresses/reverse`: контракт
   ответа, координаты запроса и объекта, компоненты, расстояние, валидация, `404` и `422`;
+- `RoutingApiIntegrationTests` — GET и POST `/api/v1/routes`: контракт ответа, геометрия,
+  шаги, валидация координат, `ROUTING_NOT_FOUND`;
 - `ApiIntegrationTests` — реальные HTTP-запросы через `WebApplicationFactory`: коды ответов,
   JSON-контракты, `application/problem+json`, OpenAPI, `/docs`, `/health`.
 
@@ -1239,8 +1367,8 @@ dotnet test Brainstable.Addresses.slnx
 
 ```powershell
 cd src/Brainstable.Addresses.Web
-npm test          # 44 модульных и компонентных теста Vitest
-npm run test:e2e  # 14 сценариев Playwright в браузере
+npm test          # 47 модульных и компонентных тестов Vitest
+npm run test:e2e  # 15 сценариев Playwright в браузере
 ```
 
 - `src/api/client.test.ts` — запросы клиента, `minPrecision`, Problem Details, сетевые ошибки,
@@ -1252,16 +1380,20 @@ npm run test:e2e  # 14 сценариев Playwright в браузере
   повтора, истории, валидации, а также кадастрового поиска, каталога, проверок иерархии,
   обновления локального индекса, поиска объекта в нём, отдельной формы с подсказками,
   поиска по справочнику Почты России и его обновления, обратного геокодирования —
-  ввода координат, выбора точки на карте и валидации диапазонов;
+  ввода координат, выбора точки на карте и валидации диапазонов, а также построения
+  маршрута по координатам и проверки его полей до запроса;
 - `src/components/AddressMap.test.tsx` — создание карты Sweety, слоя тайлов, маркера, попапа,
   обновление координат и очистка карты;
+- `src/components/RouteMap.test.tsx` — линия маршрута, маркеры старта и финиша, атрибуция
+  и очистка карты;
 - `src/components/CopyButton.test.tsx` — копирование в буфер обмена;
-- `e2e/addresses.spec.ts` — 14 Playwright-сценариев: главная страница, геокодирование с картой
+- `e2e/addresses.spec.ts` — 15 Playwright-сценариев: главная страница, геокодирование с картой
   и сохранением истории после перезагрузки, нормализация с предупреждениями, ошибка точности
   и повтор, проверка по ГАР с GUID и историей, автодополнение из ГАР, валидация пустого адреса,
   мобильная вёрстка без горизонтальной прокрутки, включая карточку ГАР, а также видимый раздел
   инструментов ГАР с поиском по кадастровому номеру, отдельной формой подсказок и формой
-  справочника Почты России, обратное геокодирование по форме и по клику на карту.
+  справочника Почты России, обратное геокодирование по форме и по клику на карту, маршрут
+  с линией OSRM и двумя маркерами на карте.
 
 Playwright-тесты подменяют ответы API и тайлы карты, поэтому не требуют запущенного API и
 сетевого доступа к OpenStreetMap. Vite dev-сервер Playwright запускает автоматически, если он
@@ -1311,6 +1443,12 @@ Playwright-тесты подменяют ответы API и тайлы карт
 с. Селиваниха, ул. Ленина, д. 1» с `components.locality = "с. Селиваниха"` и без
 предупреждения `LOCALITY_TYPE_ASSUMED`: тип `village` из Nominatim преобразуется в `с.`.
 
+Маршрут проверен с живым OSRM: запрос
+`GET /api/v1/routes?fromLatitude=55.7558&fromLongitude=37.6173&toLatitude=55.758339&toLongitude=37.61101`
+вернул `provider: "osrm"`, `profile: "driving"`, расстояние `1782.1` м, время `320.7` с,
+97 точек геометрии и 10 шагов; OSRM привязал старт к `55.756371, 37.616948`, финиш —
+к `55.758693, 37.610519`. В Playwright маршрут отрисован линией и двумя маркерами на карте Sweety.
+
 ## Известные ограничения и направления развития
 
 - Только российские адреса; без пакетной обработки и нормативных документов — оснований
@@ -1320,6 +1458,10 @@ Playwright-тесты подменяют ответы API и тайлы карт
   синхронизируется между устройствами; клиентского роутинга и отдельных страниц пока нет.
 - Nominatim по умолчанию — публичный сервис с политикой не более одного запроса в секунду;
   для нагрузки нужен собственный экземпляр или другой провайдер.
+- Маршруты по умолчанию идут через публичный демо-сервер OSRM: он не даёт SLA, не предназначен
+  для высокой нагрузки и фактически считает только автомобильный профиль. Для стабильной работы
+  нужен собственный OSRM; адрес меняется через `Routing:BaseUrl`. Серверный кэш маршрутов
+  не используется, а время и доступность зависят от OSRM.
 - Проверка по ГАР использует публичный API ФИАС: доступность, лимиты и формат ответов зависят
   от внешнего сервиса; гарантированного SLA нет. Правила сопоставления эвристические:
   при `partial` или `ambiguous` нужно проверять объект и GUID вручную.
