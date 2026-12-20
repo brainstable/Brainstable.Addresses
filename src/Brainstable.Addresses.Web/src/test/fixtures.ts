@@ -1,5 +1,6 @@
 import type {
   GarAddressObject,
+  GarHintsResponse,
   GarMatchResponse,
   GeocodeAddressResponse,
   NormalizeAddressResponse,
@@ -83,6 +84,32 @@ const garHouseFixture: GarAddressObject = {
   oktmo: '45382000',
   kladrCode: null,
   cadastralNumber: '77:01:0001005:1026',
+  addressType: 1,
+  operationTypeId: 10,
+  hierarchyPlace: 8,
+  federalDistrict: {
+    id: 1,
+    fullName: 'Центральный федеральный округ',
+    shortName: 'ЦФО',
+    centerId: 1405113,
+  },
+  successorRef: null,
+  addressDetails: {
+    postalCode: '125009',
+    ifnsUl: '7710',
+    ifnsFl: '7710',
+    ifnsTul: '7710',
+    ifnsTfl: '7710',
+    okato: '45286585000',
+    oktmo: '45382000',
+    kladrCode: null,
+    cadastralNumber: '77:01:0001005:1026',
+    apartBuilding: null,
+    removeCadastr: null,
+    oktmoBudget: '45382000',
+    isAdmCapital: '1',
+    isMunCapital: '0',
+  },
   hierarchy: [
     {
       objectId: 1405113,
@@ -92,6 +119,13 @@ const garHouseFixture: GarAddressObject = {
       fullName: 'город Москва',
       fullNameShort: 'г. Москва',
       objectType: 'region',
+      name: 'Москва',
+      typeName: 'Город',
+      typeShortName: 'г.',
+      number: null,
+      kladrCode: '7700000000000',
+      hierarchyPlace: 1,
+      histNames: [],
     },
     {
       objectId: 1410674,
@@ -101,6 +135,18 @@ const garHouseFixture: GarAddressObject = {
       fullName: 'улица Тверская',
       fullNameShort: 'ул. Тверская',
       objectType: 'address_object',
+      name: 'Тверская',
+      typeName: 'Улица',
+      typeShortName: 'ул.',
+      number: null,
+      kladrCode: '77000000000287700',
+      hierarchyPlace: 6,
+      histNames: [
+        {
+          name: 'Горького',
+          shortType: 'ул.',
+        },
+      ],
     },
     {
       objectId: 57156938,
@@ -110,6 +156,13 @@ const garHouseFixture: GarAddressObject = {
       fullName: 'дом 7',
       fullNameShort: 'д. 7',
       objectType: 'house',
+      name: null,
+      typeName: 'Дом',
+      typeShortName: 'д.',
+      number: '7',
+      kladrCode: null,
+      hierarchyPlace: 8,
+      histNames: [],
     },
   ],
 }
@@ -134,6 +187,22 @@ export const garFixture: GarMatchResponse = {
       },
     ],
   },
+}
+
+export const garHintsFixture: GarHintsResponse = {
+  query: 'Москва, Тверская',
+  hints: [
+    {
+      objectId: 57156938,
+      path: '1405113.1410674.57156938',
+      fullName: 'г. Москва, ул. Тверская, д. 7',
+    },
+    {
+      objectId: 57156940,
+      path: '1405113.1410674.57156940',
+      fullName: 'г. Москва, ул. Тверская, д. 9',
+    },
+  ],
 }
 
 export function createMockResponse(

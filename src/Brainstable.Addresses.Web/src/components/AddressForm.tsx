@@ -1,4 +1,4 @@
-import type { FormEvent, RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import {
   ChevronDown,
   CircleAlert,
@@ -9,7 +9,8 @@ import {
   MapPin,
   Sparkles,
 } from 'lucide-react'
-import type { MinPrecisionOption, RequestAction } from '../api/types'
+import { apiClient } from '../api/client'
+import type { GarHint, MinPrecisionOption, RequestAction } from '../api/types'
 import { PRECISION_OPTIONS } from '../utils/labels'
 
 const EXAMPLES = [
@@ -45,16 +46,80 @@ export function AddressForm({
   inputRef,
 }: AddressFormProps) {
   const isLoading = loadingAction !== null
+  const [hintResult, setHintResult] = useState<{ query: string; hints: GarHint[] }>({
+    query: '',
+    hints: [],
+  })
+  const suppressedQueryRef = useRef<string | null>(null)
+  const trimmedAddress = address.trim()
+  const visibleHints =
+    !isLoading &&
+    hintResult.query === trimmedAddress
+      ? hintResult.hints
+      : []
+
+  useEffect(() => {
+    const query = address.trim()
+    if (isLoading || query.length < 3 || suppressedQueryRef.current === query) {
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void apiClient
+        .getGarHints(query, controller.signal)
+        .then((response) => {
+          if (!controller.signal.aborted) {
+            setHintResult({
+              query,
+              hints: response.hints
+                .filter((hint) => Boolean(hint.fullName))
+                .slice(0, 6),
+            })
+          }
+        })
+        .catch(() => {
+          // Подсказки необязательны: при ошибке просто не показываем список.
+        })
+    }, 350)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [address, isLoading])
+
+  function clearHints() {
+    setHintResult({ query: '', hints: [] })
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!isLoading) {
+      clearHints()
       onGeocode()
     }
   }
 
   function handleExample(value: string) {
+    suppressedQueryRef.current = null
     onAddressChange(value)
+    inputRef.current?.focus()
+  }
+
+  function handleAddressInput(value: string) {
+    suppressedQueryRef.current = null
+    onAddressChange(value)
+  }
+
+  function handleHintSelect(hint: GarHint) {
+    if (!hint.fullName) {
+      return
+    }
+
+    suppressedQueryRef.current = hint.fullName.trim()
+    clearHints()
+    onAddressChange(hint.fullName)
     inputRef.current?.focus()
   }
 
@@ -76,13 +141,16 @@ export function AddressForm({
             name="address"
             type="text"
             value={address}
-            onChange={(event) => onAddressChange(event.target.value)}
+            onChange={(event) => handleAddressInput(event.target.value)}
             placeholder="Например: г. Москва, ул. Тверская, д. 7"
             maxLength={500}
             readOnly={isLoading}
-            autoComplete="street-address"
+            autoComplete="off"
             enterKeyHint="search"
             spellCheck={false}
+            aria-autocomplete="list"
+            aria-expanded={visibleHints.length > 0}
+            aria-controls={visibleHints.length > 0 ? 'gar-hint-list' : undefined}
             aria-invalid={Boolean(validationError)}
             aria-describedby={validationError ? 'address-hint address-error' : 'address-hint'}
           />
@@ -90,6 +158,27 @@ export function AddressForm({
             {address.length}/500
           </span>
         </div>
+
+        {visibleHints.length > 0 && (
+          <div className="gar-hints">
+            <span className="gar-hints__caption">Подсказки ГАР/ФИАС</span>
+            <div id="gar-hint-list" role="listbox" aria-label="Подсказки из ГАР">
+              {visibleHints.map((hint) => (
+                <button
+                  key={hint.objectId}
+                  type="button"
+                  className="gar-hint"
+                  role="option"
+                  aria-selected="false"
+                  onClick={() => handleHintSelect(hint)}
+                >
+                  <Landmark size={15} aria-hidden="true" />
+                  <span>{hint.fullName}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {validationError && (
           <p className="field-error" id="address-error" role="alert">
@@ -149,7 +238,10 @@ export function AddressForm({
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={onNormalize}
+          onClick={() => {
+            clearHints()
+            onNormalize()
+          }}
           disabled={isLoading}
         >
           {loadingAction === 'normalize' ? (
@@ -162,7 +254,10 @@ export function AddressForm({
         <button
           type="button"
           className="btn btn-secondary btn-gar"
-          onClick={onGarMatch}
+          onClick={() => {
+            clearHints()
+            onGarMatch()
+          }}
           disabled={isLoading}
         >
           {loadingAction === 'gar' ? (

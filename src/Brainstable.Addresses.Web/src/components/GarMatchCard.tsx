@@ -152,6 +152,36 @@ interface GarObjectDetailsProps {
 }
 
 function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
+  const details = object.addressDetails
+  const kladrCode =
+    object.kladrCode ??
+    details?.kladrCode ??
+    [...object.hierarchy].reverse().find((item) => item.kladrCode)?.kladrCode ??
+    null
+  const addressTypeLabel =
+    object.addressType === 1
+      ? 'Административное'
+      : object.addressType === 2
+        ? 'Муниципальное'
+        : null
+  const extraRows: Array<[string, string | null | undefined]> = [
+    ['Код ИФНС для юрлиц', details?.ifnsUl],
+    ['Код ИФНС для физлиц', details?.ifnsFl],
+    ['Код ИФНС (ТУЛ)', details?.ifnsTul],
+    ['Код ИФНС (ТФЛ)', details?.ifnsTfl],
+    ['ОКАТО', object.okato],
+    ['ОКТМО', object.oktmo],
+    ['ОКТМО (бюджет)', details?.oktmoBudget],
+    ['Вид представления', addressTypeLabel],
+    ['Признак административного центра', details?.isAdmCapital],
+    ['Признак муниципального центра', details?.isMunCapital],
+    ['Дополнительный признак дома', details?.apartBuilding],
+    ['Признак снятия с кадастрового учёта', details?.removeCadastr],
+  ]
+  const visibleExtraRows = extraRows.filter(
+    (row): row is [string, string] => typeof row[1] === 'string' && row[1].length > 0,
+  )
+
   return (
     <div className="gar-object">
       <div className="gar-object__head">
@@ -166,6 +196,21 @@ function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
         </span>
       </div>
 
+      {object.successorRef && (
+        <div className="gar-successor">
+          <span className="field-caption">Объект заменён</span>
+          <div className="gar-successor__value">
+            <code>{object.successorRef.objectGuid}</code>
+            <span>ID преемника: {object.successorRef.objectId}</span>
+          </div>
+          <CopyButton
+            text={object.successorRef.objectGuid}
+            label="Скопировать GUID преемника"
+            ariaLabel="Копировать GUID преемника объекта ГАР"
+          />
+        </div>
+      )}
+
       <dl className="gar-facts">
         <div>
           <dt>Уровень</dt>
@@ -175,6 +220,15 @@ function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
           <dt>ID в ГАР</dt>
           <dd>{object.objectId}</dd>
         </div>
+        {object.federalDistrict?.fullName && (
+          <div>
+            <dt>Федеральный округ</dt>
+            <dd>
+              {object.federalDistrict.fullName}
+              {object.federalDistrict.shortName ? ` (${object.federalDistrict.shortName})` : ''}
+            </dd>
+          </div>
+        )}
         {object.postalCode && (
           <div>
             <dt>Почтовый индекс</dt>
@@ -187,6 +241,12 @@ function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
             <dd>{object.cadastralNumber}</dd>
           </div>
         )}
+        {kladrCode && (
+          <div>
+            <dt>КЛАДР</dt>
+            <dd>{kladrCode}</dd>
+          </div>
+        )}
         {confidence !== null && (
           <div>
             <dt>Оценка совпадения</dt>
@@ -196,6 +256,20 @@ function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
           </div>
         )}
       </dl>
+
+      {visibleExtraRows.length > 0 && (
+        <details className="gar-extra">
+          <summary>Дополнительные реквизиты</summary>
+          <dl>
+            {visibleExtraRows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
 
       <div className="gar-guid">
         <div className="gar-guid__value">
@@ -213,11 +287,23 @@ function GarObjectDetails({ object, confidence }: GarObjectDetailsProps) {
         <div className="gar-hierarchy">
           <span className="field-caption">Состав адреса</span>
           <ol>
-            {object.hierarchy.map((item) => (
-              <li key={`${item.objectGuid}-${item.objectLevelId}`}>
-                {item.fullName ?? item.fullNameShort ?? 'Объект ГАР'}
-              </li>
-            ))}
+            {object.hierarchy.map((item) => {
+              const history = item.histNames
+                .map((name) => `${name.shortType ?? ''} ${name.name ?? ''}`.trim())
+                .filter(Boolean)
+                .join(', ')
+              return (
+                <li key={`${item.objectGuid}-${item.objectLevelId}`}>
+                  <span>{item.fullName ?? item.fullNameShort ?? 'Объект ГАР'}</span>
+                  {history && (
+                    <span className="gar-hierarchy__history">ранее: {history}</span>
+                  )}
+                  {item.kladrCode && (
+                    <span className="gar-hierarchy__code">КЛАДР {item.kladrCode}</span>
+                  )}
+                </li>
+              )
+            })}
           </ol>
         </div>
       )}

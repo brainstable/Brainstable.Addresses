@@ -1,5 +1,10 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { garFixture, geocodeFixture, warningNormalizeFixture } from '../src/test/fixtures'
+import {
+  garFixture,
+  garHintsFixture,
+  geocodeFixture,
+  warningNormalizeFixture,
+} from '../src/test/fixtures'
 
 const ONE_PIXEL_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X8Q5WQAAAABJRU5ErkJggg==',
@@ -22,6 +27,7 @@ interface BackendMock {
   normalizeRequests: AddressRequest[]
   geocodeRequests: AddressRequest[]
   garRequests: AddressRequest[]
+  hintRequests: string[]
 }
 
 async function mockBackend(
@@ -30,12 +36,14 @@ async function mockBackend(
     normalize?: AddressHandler
     geocode?: AddressHandler
     gar?: AddressHandler
+    hints?: (query: string) => MockResult
   } = {},
 ): Promise<BackendMock> {
   const calls: BackendMock = {
     normalizeRequests: [],
     geocodeRequests: [],
     garRequests: [],
+    hintRequests: [],
   }
 
   await page.route('**/tile.openstreetmap.org/**', async (route) => {
@@ -52,6 +60,16 @@ async function mockBackend(
       contentType: 'application/json',
       body: JSON.stringify({ status: 'Healthy', timestamp: '2026-12-19T19:00:00Z' }),
     })
+  })
+
+  await page.route('**/api/v1/gar/hints**', async (route) => {
+    const query = new URL(route.request().url()).searchParams.get('query') ?? ''
+    calls.hintRequests.push(query)
+    const result = handlers.hints?.(query) ?? {
+      status: 200,
+      body: { query, hints: [] },
+    }
+    await fulfillResult(route, result)
   })
 
   await page.route('**/api/v1/addresses/**', async (route: Route) => {
@@ -211,6 +229,9 @@ test('проверяет адрес по ГАР, показывает GUID и с
     'cb983f95-4865-4320-bba0-ab6edc396ba5',
   )
   await expect(page.locator('.gar-hierarchy')).toContainText('улица Тверская')
+  await expect(page.locator('.gar-guid')).toContainText('cb983f95-4865-4320-bba0-ab6edc396ba5')
+  await expect(page.locator('.gar-card')).toContainText('Центральный федеральный округ')
+  await expect(page.locator('.gar-card')).toContainText('Дополнительные реквизиты')
   await expect(page.locator('.address-map.sweety-container')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeVisible()
 
@@ -233,6 +254,24 @@ test('проверяет адрес по ГАР, показывает GUID и с
     'cb983f95-4865-4320-bba0-ab6edc396ba5',
   )
   expect(calls.garRequests).toHaveLength(1)
+})
+
+test('показывает подсказки ГАР и подставляет выбранный адрес', async ({ page }) => {
+  const calls = await mockBackend(page, {
+    hints: () => ({ body: garHintsFixture }),
+  })
+  await page.goto('/')
+
+  const input = page.getByLabel('Адрес', { exact: true })
+  await input.fill('Москва, Тверская')
+
+  const listbox = page.getByRole('listbox', { name: 'Подсказки из ГАР' })
+  await expect(listbox).toBeVisible()
+  await listbox.getByRole('option', { name: 'г. Москва, ул. Тверская, д. 7' }).click()
+
+  await expect(input).toHaveValue('г. Москва, ул. Тверская, д. 7')
+  await expect(listbox).toHaveCount(0)
+  expect(calls.hintRequests).toContain('Москва, Тверская')
 })
 
 test('показывает ошибку точности и успешно повторяет запрос', async ({ page }) => {

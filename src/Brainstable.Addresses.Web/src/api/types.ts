@@ -36,6 +36,40 @@ export type GarObjectLevel =
   | 'room'
   | 'other'
 
+export interface GarHistoricalName {
+  name: string | null
+  shortType: string | null
+}
+
+export interface GarFederalDistrict {
+  id: number | null
+  fullName: string | null
+  shortName: string | null
+  centerId: number | null
+}
+
+export interface GarObjectRef {
+  objectId: number
+  objectGuid: string
+}
+
+export interface GarAddressDetails {
+  postalCode: string | null
+  ifnsUl: string | null
+  ifnsFl: string | null
+  ifnsTul: string | null
+  ifnsTfl: string | null
+  okato: string | null
+  oktmo: string | null
+  kladrCode: string | null
+  cadastralNumber: string | null
+  apartBuilding: string | null
+  removeCadastr: string | null
+  oktmoBudget: string | null
+  isAdmCapital: string | null
+  isMunCapital: string | null
+}
+
 export interface GarHierarchyItem {
   objectId: number
   objectGuid: string
@@ -44,6 +78,13 @@ export interface GarHierarchyItem {
   fullName: string | null
   fullNameShort: string | null
   objectType: string | null
+  name: string | null
+  typeName: string | null
+  typeShortName: string | null
+  number: string | null
+  kladrCode: string | null
+  hierarchyPlace: number | null
+  histNames: GarHistoricalName[]
 }
 
 export interface GarAddressObject {
@@ -60,6 +101,12 @@ export interface GarAddressObject {
   oktmo: string | null
   kladrCode: string | null
   cadastralNumber: string | null
+  addressType: number | null
+  operationTypeId: number | null
+  hierarchyPlace: number | null
+  federalDistrict: GarFederalDistrict | null
+  successorRef: GarObjectRef | null
+  addressDetails: GarAddressDetails | null
   hierarchy: GarHierarchyItem[]
 }
 
@@ -78,6 +125,17 @@ export interface GarMatchResult {
 
 export interface GarMatchResponse extends NormalizeAddressResponse {
   gar: GarMatchResult
+}
+
+export interface GarHint {
+  objectId: number
+  path: string | null
+  fullName: string | null
+}
+
+export interface GarHintsResponse {
+  query: string
+  hints: GarHint[]
 }
 
 export type GeocodePrecision =

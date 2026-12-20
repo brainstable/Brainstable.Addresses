@@ -7,6 +7,7 @@ import { HISTORY_STORAGE_KEY, type HistoryEntry } from './hooks/useRecentRequest
 import {
   createMockResponse,
   garFixture,
+  garHintsFixture,
   geocodeFixture,
   normalizeFixture,
   warningNormalizeFixture,
@@ -41,6 +42,7 @@ function mockApi(
     normalize?: FetchHandler
     geocode?: FetchHandler
     gar?: FetchHandler
+    hints?: FetchHandler
   } = {},
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -58,6 +60,11 @@ function mockApi(
     }
     if (url === '/api/v1/addresses/gar/match') {
       return handlers.gar ? handlers.gar(init) : createMockResponse(200, garFixture)
+    }
+    if (url.startsWith('/api/v1/gar/hints?')) {
+      return handlers.hints
+        ? handlers.hints(init)
+        : createMockResponse(200, { query: 'Москва', hints: [] })
     }
     return createMockResponse(404, { title: 'Не найдено', code: 'HTTP_404' })
   })
@@ -222,6 +229,11 @@ describe('App', () => {
     expect(screen.getByText('125009')).toBeInTheDocument()
     expect(screen.getByText('улица Тверская')).toBeInTheDocument()
     expect(screen.getByText('Актуален')).toBeInTheDocument()
+    expect(screen.getByText('Центральный федеральный округ (ЦФО)')).toBeInTheDocument()
+    expect(screen.getByText('77000000000287700')).toBeInTheDocument()
+    expect(screen.getByText('Дополнительные реквизиты')).toBeInTheDocument()
+    expect(screen.getByText('Код ИФНС для юрлиц')).toBeInTheDocument()
+    expect(screen.getByText('ранее: ул. Горького')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeInTheDocument()
     expect(screen.queryByTestId('address-map')).not.toBeInTheDocument()
 
@@ -290,6 +302,37 @@ describe('App', () => {
 
     expect(screen.getByText('22222222-2222-4222-8222-222222222222')).toBeInTheDocument()
     expect(screen.queryByText('cb983f95-4865-4320-bba0-ab6edc396ba5')).not.toBeInTheDocument()
+  })
+
+  it('показывает подсказки ГАР при вводе адреса и подставляет выбранную строку', async () => {
+    const fetchMock = mockApi({
+      hints: () => createMockResponse(200, garHintsFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const input = screen.getByLabelText('Адрес')
+    await user.type(input, 'Москва, Тверская')
+
+    const listbox = await screen.findByRole('listbox', { name: 'Подсказки из ГАР' })
+    expect(
+      within(listbox).getByRole('option', { name: 'г. Москва, ул. Тверская, д. 7' }),
+    ).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      fetchMock.mock.calls.some((call) =>
+        String(call[0]).startsWith('/api/v1/gar/hints?query='),
+      ),
+    ).toBe(true)
+
+    await user.click(
+      within(listbox).getByRole('option', { name: 'г. Москва, ул. Тверская, д. 7' }),
+    )
+
+    expect(input).toHaveValue('г. Москва, ул. Тверская, д. 7')
+    expect(screen.queryByRole('listbox', { name: 'Подсказки из ГАР' })).not.toBeInTheDocument()
+    expect(input).toHaveFocus()
   })
 
   it('показывает ошибку валидации для пустого адреса и не обращается к API', async () => {

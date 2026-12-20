@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createMockResponse,
   garFixture,
+  garHintsFixture,
   geocodeFixture,
   normalizeFixture,
 } from '../test/fixtures'
@@ -68,6 +69,21 @@ describe('apiClient', () => {
     expect(url).toBe('/api/v1/addresses/gar/match')
     expect(init.method).toBe('POST')
     expect(init.body).toBe(JSON.stringify({ address: 'г Москва, ул Тверская, д 7' }))
+  })
+
+  it('запрашивает подсказки ГАР через GET с URL-кодированным query', async () => {
+    const fetchMock = stubFetch(200, garHintsFixture)
+
+    const result = await apiClient.getGarHints('Москва, Тверская')
+
+    expect(result).toEqual(garHintsFixture)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(
+      `/api/v1/gar/hints?${new URLSearchParams({ query: 'Москва, Тверская' }).toString()}`,
+    )
+    expect(init.method).toBe('GET')
+    expect(init.body).toBeUndefined()
+    expect(init.headers).toEqual({ Accept: 'application/json' })
   })
 
   it('проверяет health обычным GET-запросом', async () => {

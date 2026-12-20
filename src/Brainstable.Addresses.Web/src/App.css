@@ -412,6 +412,62 @@
   color: var(--ink-soft);
 }
 
+.gar-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #d7e2ef;
+  border-radius: 14px;
+  background: #f8fbff;
+}
+
+.gar-hints__caption {
+  padding: 0 4px;
+  color: var(--info);
+  font-size: 0.62rem;
+  font-weight: 760;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.gar-hints [role='listbox'] {
+  display: grid;
+  gap: 3px;
+}
+
+.gar-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 0.8rem;
+  font-weight: 610;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.gar-hint:hover,
+.gar-hint:focus-visible {
+  color: var(--primary-strong);
+  background: #fff;
+}
+
+.gar-hint svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--info);
+}
+
 .char-counter {
   flex-shrink: 0;
   color: var(--muted);
@@ -1133,6 +1189,101 @@
 .gar-card__source svg {
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.gar-successor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  padding: 10px 11px;
+  border: 1px solid var(--warning-line);
+  border-radius: 12px;
+  background: #fffaf0;
+}
+
+.gar-successor__value {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gar-successor__value code {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.gar-successor__value span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.gar-extra {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px dashed #cbd9e8;
+}
+
+.gar-extra summary {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.gar-extra dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px 12px;
+  margin: 10px 0 0;
+}
+
+.gar-extra dl > div {
+  min-width: 0;
+}
+
+.gar-extra dt {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 0.59rem;
+  font-weight: 760;
+  letter-spacing: 0.05em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.gar-extra dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.gar-hierarchy li {
+  flex-wrap: wrap;
+}
+
+.gar-hierarchy__history,
+.gar-hierarchy__code {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.gar-hierarchy__code {
+  font-family: var(--font-mono);
+  letter-spacing: -0.02em;
 }
 
 /* Компоненты адреса */

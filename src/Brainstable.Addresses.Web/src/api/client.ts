@@ -1,5 +1,6 @@
 import type {
   ApiProblem,
+  GarHintsResponse,
   GarMatchResponse,
   GeocodeAddressResponse,
   HealthResponse,
@@ -172,6 +173,11 @@ export const apiClient = {
       body: { address },
       signal,
     })
+  },
+
+  getGarHints(query: string, signal?: AbortSignal): Promise<GarHintsResponse> {
+    const search = new URLSearchParams({ query }).toString()
+    return request<GarHintsResponse>(`/api/v1/gar/hints?${search}`, { signal })
   },
 
   checkHealth(signal?: AbortSignal): Promise<HealthResponse> {
