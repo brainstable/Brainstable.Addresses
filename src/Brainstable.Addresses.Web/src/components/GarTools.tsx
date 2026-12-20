@@ -1,8 +1,10 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from 'react'
 import {
@@ -20,13 +22,15 @@ import type {
   GarCadastralLookupResponse,
   GarDescendantCheckResponse,
   GarHasDescendantsResponse,
+  GarHint,
   GarIndexChange,
   GarIndexChangeType,
   GarIndexRefreshResponse,
   GarIndexStatusResponse,
   GarItemsResponse,
+  GarMatchResult,
 } from '../api/types'
-import { GarObjectDetails } from './GarMatchCard'
+import { GarMatchCard, GarObjectDetails } from './GarMatchCard'
 
 const CHANGE_LABELS: Record<GarIndexChangeType, string> = {
   discovered: 'Обнаружен',
@@ -77,10 +81,12 @@ export function GarTools() {
           <h2 id="gar-tools-heading">Работа с реестром ГАР</h2>
         </div>
         <p className="gar-tools__lead">
-          Те же возможности, что доступны в REST API: поиск по кадастровому номеру, каталог
-          объектов, проверка иерархии и локальный журнал изменений.
+          Поиск адреса с подсказками, кадастровый поиск, каталог объектов, проверка иерархии
+          и локальный журнал изменений.
         </p>
       </header>
+
+      <GarAutocompleteTool />
 
       <div className="gar-tools__grid">
         <GarCadastralTool />
@@ -89,6 +95,248 @@ export function GarTools() {
         <GarIndexTool />
       </div>
     </section>
+  )
+}
+
+function GarAutocompleteTool() {
+  const [query, setQuery] = useState('')
+  const [hintState, setHintState] = useState<{ query: string; hints: GarHint[] }>({
+    query: '',
+    hints: [],
+  })
+  const [open, setOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [selectedHint, setSelectedHint] = useState<GarHint | null>(null)
+  const [matchResult, setMatchResult] = useState<GarMatchResult | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const suppressQueryRef = useRef<string | null>(null)
+  const trimmedQuery = query.trim()
+  const visibleHints =
+    open && hintState.query === trimmedQuery ? hintState.hints : []
+
+  useEffect(() => {
+    const nextQuery = query.trim()
+    if (nextQuery.length < 3 || suppressQueryRef.current === nextQuery) {
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void apiClient
+        .getGarHints(nextQuery, controller.signal)
+        .then((response) => {
+          if (controller.signal.aborted) {
+            return
+          }
+
+          setHintState({
+            query: nextQuery,
+            hints: response.hints
+              .filter((hint) => Boolean(hint.fullName))
+              .slice(0, 6),
+          })
+          setOpen(true)
+          setActiveIndex(-1)
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setHintState({ query: nextQuery, hints: [] })
+            setOpen(false)
+            setActiveIndex(-1)
+          }
+        })
+    }, 300)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query])
+
+  function handleInputChange(value: string) {
+    suppressQueryRef.current = null
+    setQuery(value)
+    setSelectedHint(null)
+    setMatchResult(null)
+    setError(null)
+    setOpen(value.trim().length >= 3)
+    setActiveIndex(-1)
+  }
+
+  function handleSelect(hint: GarHint) {
+    if (!hint.fullName) {
+      return
+    }
+
+    const fullName = hint.fullName.trim()
+    suppressQueryRef.current = fullName
+    setQuery(fullName)
+    setSelectedHint(hint)
+    setOpen(false)
+    setActiveIndex(-1)
+    setMatchResult(null)
+    setError(null)
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      setOpen(false)
+      setActiveIndex(-1)
+      return
+    }
+
+    if (visibleHints.length === 0) {
+      return
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setActiveIndex((current) => (current + 1) % visibleHints.length)
+      setOpen(true)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveIndex((current) =>
+        current <= 0 ? visibleHints.length - 1 : current - 1,
+      )
+    } else if (event.key === 'Enter' && activeIndex >= 0) {
+      event.preventDefault()
+      const hint = visibleHints[activeIndex]
+      if (hint) {
+        handleSelect(hint)
+      }
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!trimmedQuery) {
+      setError('Введите адрес или выберите подсказку.')
+      return
+    }
+
+    setOpen(false)
+    setActiveIndex(-1)
+    setError(null)
+    setLoading(true)
+    setMatchResult(null)
+    try {
+      const response = await apiClient.matchGar(trimmedQuery)
+      setMatchResult(response.gar)
+    } catch (caught: unknown) {
+      setError(getErrorMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <article
+      className="card gar-tool-card gar-autocomplete-card"
+      aria-labelledby="gar-autocomplete-heading"
+    >
+      <ToolHeader
+        icon={<Search size={18} />}
+        titleId="gar-autocomplete-heading"
+        title="Поиск адреса с подсказками"
+        text="Начните вводить адрес — подсказки приходят из официального API ФИАС. Выберите строку и проверьте объект в ГАР."
+      />
+
+      <form className="gar-tool-form" onSubmit={handleSubmit} noValidate>
+        <div className="tool-field">
+          <label htmlFor="gar-autocomplete-input">Адрес с подсказкой ГАР</label>
+          <input
+            id="gar-autocomplete-input"
+            className="tool-input"
+            type="text"
+            value={query}
+            onChange={(event) => handleInputChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Например: Москва, Тверская, 7"
+            autoComplete="off"
+            spellCheck={false}
+            role="combobox"
+            aria-expanded={visibleHints.length > 0}
+            aria-controls={
+              visibleHints.length > 0 ? 'gar-autocomplete-listbox' : undefined
+            }
+            aria-autocomplete="list"
+            aria-activedescendant={
+              visibleHints.length > 0 && activeIndex >= 0
+                ? `gar-autocomplete-option-${activeIndex}`
+                : undefined
+            }
+          />
+        </div>
+
+        {visibleHints.length > 0 && (
+          <div
+            id="gar-autocomplete-listbox"
+            className="autocomplete-list"
+            role="listbox"
+            aria-label="Подсказки адресов ГАР"
+          >
+            {visibleHints.map((hint, index) => (
+              <button
+                key={hint.objectId}
+                id={`gar-autocomplete-option-${index}`}
+                type="button"
+                className="autocomplete-option"
+                role="option"
+                aria-selected={index === activeIndex}
+                data-active={index === activeIndex}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => handleSelect(hint)}
+              >
+                <span className="autocomplete-option__name">{hint.fullName}</span>
+                <span className="autocomplete-option__id">ID {hint.objectId}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedHint && (
+          <div className="autocomplete-selected">
+            <span className="autocomplete-selected__label">Выбрано:</span>
+            <strong>{selectedHint.fullName}</strong>
+            <span className="autocomplete-selected__meta">
+              ID {selectedHint.objectId}
+              {selectedHint.path ? ` · путь ${selectedHint.path}` : ''}
+            </span>
+          </div>
+        )}
+
+        <div className="tool-actions">
+          <button
+            type="submit"
+            className="btn btn-primary tool-button"
+            disabled={loading}
+          >
+            {loading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Landmark size={16} aria-hidden="true" />
+            )}
+            <span>{loading ? 'Проверяем…' : 'Проверить выбранный адрес'}</span>
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="tool-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {matchResult && (
+        <div className="autocomplete-result">
+          <GarMatchCard
+            gar={matchResult}
+            headingId="gar-autocomplete-result-heading"
+          />
+        </div>
+      )}
+    </article>
   )
 }
 

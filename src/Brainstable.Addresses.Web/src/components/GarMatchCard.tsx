@@ -50,9 +50,10 @@ const LEVEL_LABELS: Record<GarObjectLevel, string> = {
 
 interface GarMatchCardProps {
   gar: GarMatchResult
+  headingId?: string
 }
 
-export function GarMatchCard({ gar }: GarMatchCardProps) {
+export function GarMatchCard({ gar, headingId = 'gar-heading' }: GarMatchCardProps) {
   const [selectedGuid, setSelectedGuid] = useState<string | null>(null)
   const copy = STATUS_COPY[gar.status]
   const ambiguous = gar.status === 'ambiguous'
@@ -65,7 +66,7 @@ export function GarMatchCard({ gar }: GarMatchCardProps) {
     : (selectedCandidate?.confidence ?? null)
 
   return (
-    <section className="gar-card" aria-labelledby="gar-heading" data-status={gar.status}>
+    <section className="gar-card" aria-labelledby={headingId} data-status={gar.status}>
       <header className="gar-card__header">
         <div className="gar-card__title">
           <span className="gar-card__mark" aria-hidden="true">
@@ -73,7 +74,7 @@ export function GarMatchCard({ gar }: GarMatchCardProps) {
           </span>
           <div>
             <p className="field-caption">Официальный API ФИАС</p>
-            <h3 id="gar-heading">Проверка по ГАР/ФИАС</h3>
+            <h3 id={headingId}>Проверка по ГАР/ФИАС</h3>
           </div>
         </div>
         <span className="gar-status" data-status={gar.status}>

@@ -423,3 +423,31 @@ test('показывает дополнительные инструменты �
       .locator('.gar-guid code'),
   ).toHaveText('cb983f95-4865-4320-bba0-ab6edc396ba5')
 })
+
+test('форма с подсказками ГАР выбирает адрес и проверяет его по кнопке', async ({ page }) => {
+  await mockBackend(page, {
+    hints: () => ({ body: garHintsFixture }),
+  })
+  await page.goto('/')
+
+  const card = page.locator('.gar-autocomplete-card')
+  const input = card.getByLabel('Адрес с подсказкой ГАР', { exact: true })
+  await input.fill('Москва, Тверская')
+
+  const listbox = card.getByRole('listbox', { name: 'Подсказки адресов ГАР' })
+  await expect(listbox).toBeVisible()
+  await listbox
+    .getByRole('option', { name: /г. Москва, ул. Тверская, д. 7/ })
+    .click()
+
+  await expect(input).toHaveValue('г. Москва, ул. Тверская, д. 7')
+  await expect(card).toContainText('Выбрано:')
+  await card.getByRole('button', { name: 'Проверить выбранный адрес', exact: true }).click()
+
+  await expect(
+    card.getByRole('heading', { name: 'Проверка по ГАР/ФИАС', exact: true }),
+  ).toBeVisible()
+  await expect(card.locator('.gar-guid code')).toHaveText(
+    'cb983f95-4865-4320-bba0-ab6edc396ba5',
+  )
+})

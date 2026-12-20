@@ -390,6 +390,47 @@ describe('App', () => {
     expect(input).toHaveFocus()
   })
 
+  it('форма с подсказками ГАР выбирает адрес и проверяет его по кнопке', async () => {
+    const fetchMock = mockApi({
+      hints: () => createMockResponse(200, garHintsFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const input = screen.getByLabelText('Адрес с подсказкой ГАР')
+    await user.type(input, 'Москва, Тверская')
+
+    const listbox = await screen.findByRole('listbox', { name: 'Подсказки адресов ГАР' })
+    const option = within(listbox).getByRole('option', {
+      name: /г. Москва, ул. Тверская, д. 7/,
+    })
+    expect(option).toHaveAttribute('aria-selected', 'false')
+
+    await user.keyboard('{ArrowDown}')
+    expect(option).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+
+    expect(input).toHaveValue('г. Москва, ул. Тверская, д. 7')
+    expect(screen.getByText('Выбрано:')).toBeInTheDocument()
+    expect(screen.getByText(/ID 57156938 · путь/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('listbox', { name: 'Подсказки адресов ГАР' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Проверить выбранный адрес' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Проверка по ГАР/ФИАС' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Подтверждено в ГАР')).toBeInTheDocument()
+    const calls = callsTo(fetchMock, '/api/v1/addresses/gar/match')
+    expect(calls).toHaveLength(1)
+    expect(requestBody(calls[0])).toEqual({
+      address: 'г. Москва, ул. Тверская, д. 7',
+    })
+  })
+
   it('показывает ошибку валидации для пустого адреса и не обращается к API', async () => {
     const fetchMock = mockApi()
     const user = userEvent.setup()
