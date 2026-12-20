@@ -66,6 +66,7 @@ vi.mock('./components/RouteMap', () => ({
     route?: { geometry: unknown[]; distanceMeters: number } | null
     pointA?: { latitude: number; longitude: number } | null
     pointB?: { latitude: number; longitude: number } | null
+    onMapClick?: (coordinates: { latitude: number; longitude: number }) => void
   }) => (
     <div
       data-testid="route-map"
@@ -79,6 +80,22 @@ vi.mock('./components/RouteMap', () => ({
       }
     >
       {props.route && <>Маршрут {props.route.distanceMeters}</>}
+      {props.onMapClick && (
+        <>
+          <button
+            type="button"
+            onClick={() => props.onMapClick?.({ latitude: 47.01663, longitude: 47.69828 })}
+          >
+            Кликнуть по карте 1
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onMapClick?.({ latitude: 50.1, longitude: 45.2 })}
+          >
+            Кликнуть по карте 2
+          </button>
+        </>
+      )}
     </div>
   ),
 }))
@@ -1134,6 +1151,39 @@ describe('App', () => {
     expect(
       screen.queryByRole('heading', { name: '1,78 км · 5 мин' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('ставит активную точку А, затем Б кликом по карте', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.click(screen.getByRole('button', { name: 'Кликнуть по карте 1' }))
+
+    expect(screen.getByLabelText('Широта точки А')).toHaveValue('47.016630')
+    expect(screen.getByLabelText('Долгота точки А')).toHaveValue('47.698280')
+    expect(screen.getByLabelText('Широта точки Б')).toHaveValue('55.758339')
+    expect(screen.getByLabelText('Долгота точки Б')).toHaveValue('37.611010')
+
+    await user.click(screen.getByRole('button', { name: 'Кликнуть по карте 2' }))
+
+    expect(screen.getByLabelText('Широта точки А')).toHaveValue('47.016630')
+    expect(screen.getByLabelText('Широта точки Б')).toHaveValue('50.100000')
+    expect(screen.getByLabelText('Долгота точки Б')).toHaveValue('45.200000')
+    expect(screen.getByTestId('route-map')).toHaveAttribute(
+      'data-point-a',
+      '47.01663,47.69828',
+    )
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-point-b', '50.1,45.2')
+
+    await user.click(screen.getByLabelText('Широта точки А'))
+    await user.click(screen.getByRole('button', { name: 'Кликнуть по карте 2' }))
+
+    expect(screen.getByLabelText('Широта точки А')).toHaveValue('50.100000')
+    expect(screen.getByLabelText('Долгота точки А')).toHaveValue('45.200000')
+    expect(screen.getByLabelText('Широта точки Б')).toHaveValue('50.100000')
+    expect(screen.getByLabelText('Долгота точки Б')).toHaveValue('45.200000')
   })
 
   it('проверяет координаты маршрута до запроса', async () => {

@@ -2231,6 +2231,12 @@
   border-radius: 13px;
 }
 
+.route-point.is-active {
+  border-color: #7c3aed;
+  background: #fcfaff;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08);
+}
+
 .route-point legend {
   padding: 0 5px;
   color: var(--primary-strong);

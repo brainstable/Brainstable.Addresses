@@ -29,6 +29,7 @@ export function RouteSection() {
   const [error, setError] = useState<ApiError | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [activePoint, setActivePoint] = useState<'a' | 'b'>('a')
   const abortRef = useRef<AbortController | null>(null)
   const lastRequestRef = useRef<RouteRequestCoordinates>({
     fromLatitude: Number(formatCoordinate(EXAMPLE.fromLatitude)),
@@ -142,6 +143,24 @@ export function RouteSection() {
     setError(null)
     setValidationError(null)
     setLoading(false)
+    setActivePoint('a')
+  }
+
+  function handleMapPick(coordinates: Coordinates) {
+    const latitude = coordinates.latitude.toFixed(6)
+    const longitude = coordinates.longitude.toFixed(6)
+    setResult(null)
+    setError(null)
+    setValidationError(null)
+    if (activePoint === 'a') {
+      setFromLatitude(latitude)
+      setFromLongitude(longitude)
+      setActivePoint('b')
+    } else {
+      setToLatitude(latitude)
+      setToLongitude(longitude)
+      setActivePoint('a')
+    }
   }
 
   const mapPointA = parseMapPoint(fromLatitude, fromLongitude)
@@ -164,18 +183,24 @@ export function RouteSection() {
         <div className="reverse-layout route-layout">
           <div className="reverse-map-pane">
             <div className="map-frame reverse-map-frame route-map-frame">
-              <RouteMap route={result} pointA={mapPointA} pointB={mapPointB} />
+              <RouteMap
+                route={result}
+                pointA={mapPointA}
+                pointB={mapPointB}
+                onMapClick={handleMapPick}
+              />
             </div>
             <p className="reverse-map-caption">
-              На карте — точки <span>А</span> и <span>Б</span>. После расчёта появится линия
-              маршрута по дорогам OSRM; перед расчётом маркеры показывают выбранные координаты.
+              Клик по карте ставит активную точку — сначала <span>А</span>, затем <span>Б</span>.
+              Активная карточка выделена цветом; чтобы изменить другую точку, щёлкните по её полю.
+              После расчёта появится линия маршрута по дорогам OSRM.
             </p>
           </div>
 
           <div className="reverse-content">
             <form className="reverse-form route-form" onSubmit={handleSubmit} noValidate>
               <div className="route-points">
-                <fieldset className="route-point">
+                <fieldset className={`route-point${activePoint === 'a' ? ' is-active' : ''}`}>
                   <legend>А</legend>
                   <div className="tool-field-row">
                     <div className="tool-field">
@@ -188,9 +213,11 @@ export function RouteSection() {
                         value={fromLatitude}
                         onChange={(event) => {
                           setFromLatitude(event.target.value)
+                          setActivePoint('a')
                           setResult(null)
                           clearValidation()
                         }}
+                        onFocus={() => setActivePoint('a')}
                         autoComplete="off"
                       />
                     </div>
@@ -204,16 +231,18 @@ export function RouteSection() {
                         value={fromLongitude}
                         onChange={(event) => {
                           setFromLongitude(event.target.value)
+                          setActivePoint('a')
                           setResult(null)
                           clearValidation()
                         }}
+                        onFocus={() => setActivePoint('a')}
                         autoComplete="off"
                       />
                     </div>
                   </div>
                 </fieldset>
 
-                <fieldset className="route-point">
+                <fieldset className={`route-point${activePoint === 'b' ? ' is-active' : ''}`}>
                   <legend>Б</legend>
                   <div className="tool-field-row">
                     <div className="tool-field">
@@ -226,9 +255,11 @@ export function RouteSection() {
                         value={toLatitude}
                         onChange={(event) => {
                           setToLatitude(event.target.value)
+                          setActivePoint('b')
                           setResult(null)
                           clearValidation()
                         }}
+                        onFocus={() => setActivePoint('b')}
                         autoComplete="off"
                       />
                     </div>
@@ -242,9 +273,11 @@ export function RouteSection() {
                         value={toLongitude}
                         onChange={(event) => {
                           setToLongitude(event.target.value)
+                          setActivePoint('b')
                           setResult(null)
                           clearValidation()
                         }}
+                        onFocus={() => setActivePoint('b')}
                         autoComplete="off"
                       />
                     </div>

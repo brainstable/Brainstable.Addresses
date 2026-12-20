@@ -756,6 +756,42 @@ test('строит маршрут по дорогам между точками 
   ])
 })
 
+test('ставит точки А и Б кликом по карте', async ({ page }) => {
+  await mockBackend(page)
+  await page.goto('/')
+
+  const section = page.getByRole('region', { name: 'Маршрут по дорогам' })
+  const map = section.locator('.route-map.sweety-container')
+  await map.scrollIntoViewIfNeeded()
+  await expect(map.locator('.sweety-marker-icon-img')).toHaveCount(2)
+  const box = await map.boundingBox()
+  if (!box) {
+    throw new Error('Не удалось определить размеры карты маршрута.')
+  }
+
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.25)
+
+  const latitudeA = section.getByLabel('Широта точки А', { exact: true })
+  const longitudeA = section.getByLabel('Долгота точки А', { exact: true })
+  const latitudeB = section.getByLabel('Широта точки Б', { exact: true })
+  await expect(latitudeA).not.toHaveValue('55.755800')
+  await expect(longitudeA).not.toHaveValue('37.617300')
+  await expect(latitudeB).toHaveValue('55.758339')
+
+  const nextBox = await map.boundingBox()
+  if (!nextBox) {
+    throw new Error('Не удалось определить размеры карты маршрута после первого клика.')
+  }
+  await page.mouse.click(
+    nextBox.x + nextBox.width * 0.8,
+    nextBox.y + nextBox.height * 0.75,
+  )
+
+  await expect(latitudeA).not.toHaveValue('')
+  await expect(latitudeB).not.toHaveValue('55.758339')
+  await expect(map.locator('.sweety-marker-icon-img')).toHaveCount(2)
+})
+
 test('находит метеостанцию по SYNOP/WMO ID и показывает русское название', async ({ page }) => {
   const calls = await mockBackend(page, {
     weatherStatus: () => ({

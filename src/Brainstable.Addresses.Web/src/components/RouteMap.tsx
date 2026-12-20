@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Bounds, Icon, Map, Marker, Polyline, TileLayer } from 'sweety-map'
+import { Bounds, Icon, Map, Marker, Polyline, TileLayer, type MapEvent } from 'sweety-map'
 import type { Coordinates, RouteResponse } from '../api/types'
 import { formatCoordinates } from '../utils/labels'
 
@@ -10,6 +10,8 @@ interface RouteMapProps {
   pointA?: Coordinates | null
   /** Введённые координаты точки Б. */
   pointB?: Coordinates | null
+  /** Клик по карте: родитель решает, в какую точку — А или Б — подставить координаты. */
+  onMapClick?: (coordinates: Coordinates) => void
 }
 
 const TILE_URL =
@@ -37,11 +39,21 @@ const MARKER_A_URL = createLetterMarkerUrl('А', '#7c3aed')
 const MARKER_B_URL = createLetterMarkerUrl('Б', '#d6336c')
 
 /** Карта маршрута: точки А и Б, линия OSRM и автоматическая подгонка масштаба. */
-export function RouteMap({ route, pointA = null, pointB = null }: RouteMapProps) {
+export function RouteMap({
+  route,
+  pointA = null,
+  pointB = null,
+  onMapClick,
+}: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const lineRef = useRef<Polyline | null>(null)
   const markersRef = useRef<Marker[]>([])
+  const onMapClickRef = useRef(onMapClick)
+
+  useEffect(() => {
+    onMapClickRef.current = onMapClick
+  }, [onMapClick])
 
   useEffect(() => {
     const container = containerRef.current
@@ -64,12 +76,25 @@ export function RouteMap({ route, pointA = null, pointB = null }: RouteMapProps)
       attribution: TILE_ATTRIBUTION,
       maxZoom: 19,
     }).addTo(map)
+    const handleMapClick = (event: MapEvent) => {
+      const pick = onMapClickRef.current
+      if (!pick) {
+        return
+      }
+
+      pick({
+        latitude: Number(event.latlng.lat.toFixed(6)),
+        longitude: Number(event.latlng.lng.toFixed(6)),
+      })
+    }
+    map.on('click', handleMapClick)
     mapRef.current = map
 
     return () => {
       lineRef.current = null
       markersRef.current = []
       mapRef.current = null
+      map.off('click', handleMapClick)
       map.remove()
     }
     // Карта создаётся один раз; маршрут и маркеры обновляются отдельным эффектом.
