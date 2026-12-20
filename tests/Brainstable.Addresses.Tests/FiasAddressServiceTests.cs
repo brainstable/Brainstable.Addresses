@@ -450,6 +450,126 @@ public sealed class FiasAddressServiceTests
         Assert.Equal("ул.", historicalName.ShortType);
     }
 
+    [Fact]
+    public async Task GetHints_trims_query_limits_count_and_discards_markup()
+    {
+        var client = new StubFiasClient
+        {
+            HintHandler = _ => Enumerable.Range(1, 12)
+                .Select(index => new FiasHintItem
+                {
+                    ObjectId = index,
+                    Path = $"1405113.1410674.{index}",
+                    FullName = $"г. Москва, ул. Тверская, д. {index}",
+                    FullNameHtml = "<span>недоверенный HTML</span>",
+                })
+                .ToArray(),
+        };
+        var service = CreateService(client);
+
+        var result = await service.GetHintsAsync("  Москва, Тверская  ", CancellationToken.None);
+
+        Assert.Equal("Москва, Тверская", result.Query);
+        Assert.Equal(10, result.Hints.Count);
+        Assert.Equal(1, result.Hints[0].ObjectId);
+        Assert.Equal("г. Москва, ул. Тверская, д. 1", result.Hints[0].FullName);
+        Assert.Equal("1405113.1410674.1", result.Hints[0].Path);
+        Assert.Equal("Москва, Тверская", Assert.Single(client.HintRequests));
+    }
+
+    [Fact]
+    public async Task GetItems_maps_filter_and_applies_limit()
+    {
+        var client = new StubFiasClient
+        {
+            ItemsHandler = _ =>
+            [
+                Item(1, "11111111-1111-4111-8111-111111111111", 10, "дом 1"),
+                Item(2, "22222222-2222-4222-8222-222222222222", 10, "дом 2"),
+                Item(3, "33333333-3333-4333-8333-333333333333", 10, "дом 3"),
+            ],
+        };
+        var service = CreateService(client);
+
+        var result = await service.GetItemsAsync(
+            new GarItemsRequest
+            {
+                Path = " 1405113.1410674 ",
+                NamePart = " Тверская ",
+                AddressLevel = 10,
+                IncludeDescendants = true,
+                Limit = 2,
+            },
+            CancellationToken.None);
+
+        Assert.Equal(2, result.Items.Count);
+        Assert.True(result.HasMore);
+        Assert.Equal(1, result.Items[0].ObjectId);
+        var filter = Assert.Single(client.ItemsRequests);
+        Assert.Equal("1405113.1410674", filter.Path);
+        Assert.Equal("Тверская", filter.NamePart);
+        Assert.Equal(10, filter.AddressLevel);
+        Assert.Equal(1, filter.AddressType);
+        Assert.True(filter.IncludeDescendants);
+        Assert.Null(filter.IncludeHist);
+    }
+
+    [Fact]
+    public async Task GetByCadastralNumber_returns_matches_and_throws_404_when_missing()
+    {
+        var client = new StubFiasClient
+        {
+            CadastralHandler = number => number == "77:01:0001005:1026"
+                ?
+                [
+                    Item(
+                        57156938,
+                        "cb983f95-4865-4320-bba0-ab6edc396ba5",
+                        10,
+                        "город Москва, улица Тверская, дом 7"),
+                ]
+                : [],
+        };
+        var service = CreateService(client);
+
+        var result = await service.GetByCadastralNumberAsync(
+            " 77:01:0001005:1026 ",
+            CancellationToken.None);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(57156938, item.ObjectId);
+        Assert.Equal("77:01:0001005:1026", Assert.Single(client.CadastralRequests));
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.GetByCadastralNumberAsync("77:01:0000000:0", CancellationToken.None));
+        Assert.Equal(404, exception.StatusCode);
+        Assert.Equal("GAR_OBJECT_NOT_FOUND", exception.Code);
+        Assert.Contains("кадастровым номером", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Hierarchy_checks_map_official_results()
+    {
+        var client = new StubFiasClient
+        {
+            IsDescendantHandler = (ancestor, descendant) => ancestor == 1405113 && descendant == 57156938,
+            HasDescendantsHandler = (parent, level) => parent == 1405113 && level == 10,
+        };
+        var service = CreateService(client);
+
+        var descendant = await service.IsDescendantAsync(1405113, 57156938, CancellationToken.None);
+        var hasDescendants = await service.HasDescendantsAsync(1405113, 10, CancellationToken.None);
+
+        Assert.True(descendant.IsDescendant);
+        Assert.Equal(1405113, descendant.AncestorId);
+        Assert.Equal(57156938, descendant.DescendantId);
+        Assert.True(hasDescendants.HasDescendants);
+        Assert.Equal(1405113, hasDescendants.ParentId);
+        Assert.Equal(10, hasDescendants.UpToLevel);
+        Assert.Equal((1405113L, 57156938L), Assert.Single(client.DescendantRequests));
+        Assert.Equal((1405113L, 10), Assert.Single(client.HasDescendantsRequests));
+    }
+
     private static FiasAddressService CreateService(
         StubFiasClient client,
         Action<FiasOptions>? configureOptions = null)

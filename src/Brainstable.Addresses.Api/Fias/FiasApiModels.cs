@@ -8,6 +8,57 @@ internal sealed class FiasAddressesResult
     public List<FiasAddressItem>? Addresses { get; set; }
 }
 
+internal sealed class FiasHintsResult
+{
+    [JsonPropertyName("hints")]
+    public List<FiasHintItem>? Hints { get; set; }
+}
+
+internal sealed class FiasHintItem
+{
+    [JsonPropertyName("object_id")]
+    public long ObjectId { get; set; }
+
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
+
+    [JsonPropertyName("full_name")]
+    public string? FullName { get; set; }
+
+    [JsonPropertyName("full_name_html")]
+    public string? FullNameHtml { get; set; }
+}
+
+internal sealed class FiasCheckResult
+{
+    [JsonPropertyName("success")]
+    public bool Success { get; set; }
+
+    [JsonPropertyName("check")]
+    public bool Check { get; set; }
+}
+
+internal sealed class FiasAddressFilter
+{
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
+
+    [JsonPropertyName("address_level")]
+    public int? AddressLevel { get; set; }
+
+    [JsonPropertyName("name_part")]
+    public string? NamePart { get; set; }
+
+    [JsonPropertyName("address_type")]
+    public int AddressType { get; set; }
+
+    [JsonPropertyName("include_descendants")]
+    public bool? IncludeDescendants { get; set; }
+
+    [JsonPropertyName("include_hist")]
+    public bool? IncludeHist { get; set; }
+}
+
 internal sealed class FiasAddressItem
 {
     [JsonPropertyName("object_id")]

@@ -213,3 +213,78 @@ public sealed record GarMatchResponse
 
     public required GarMatchResult Gar { get; init; }
 }
+
+/// <summary>Подсказка ФИАС по части адреса.</summary>
+public sealed record GarHint
+{
+    public required long ObjectId { get; init; }
+
+    public string? Path { get; init; }
+
+    public string? FullName { get; init; }
+}
+
+/// <summary>Список подсказок ФИАС.</summary>
+public sealed record GarHintsResponse
+{
+    public required string Query { get; init; }
+
+    public IReadOnlyList<GarHint> Hints { get; init; } = [];
+}
+
+/// <summary>Фильтр списка объектов ГАР (дочерние элементы и поиск по названию).</summary>
+public sealed record GarItemsRequest
+{
+    /// <summary>Путь родительского объекта ФИАС, например 1405113.1410674.</summary>
+    [StringLength(500, ErrorMessage = "Путь должен содержать не более 500 символов.")]
+    public string? Path { get; init; }
+
+    /// <summary>Часть названия адресного объекта.</summary>
+    [StringLength(200, ErrorMessage = "Часть названия должна содержать не более 200 символов.")]
+    public string? NamePart { get; init; }
+
+    /// <summary>Уровень объекта ФИАС (AddressLevel).</summary>
+    [Range(0, 20, ErrorMessage = "Уровень должен быть от 0 до 20.")]
+    public int? AddressLevel { get; init; }
+
+    public bool IncludeDescendants { get; init; }
+
+    public bool IncludeHist { get; init; }
+
+    [Range(1, 100, ErrorMessage = "Количество объектов должно быть от 1 до 100.")]
+    public int Limit { get; init; } = 25;
+}
+
+/// <summary>Ограниченный список объектов ГАР.</summary>
+public sealed record GarItemsResponse
+{
+    public IReadOnlyList<GarAddressObject> Items { get; init; } = [];
+
+    public bool HasMore { get; init; }
+}
+
+/// <summary>Результат поиска объектов ГАР по кадастровому номеру.</summary>
+public sealed record GarCadastralLookupResponse
+{
+    public IReadOnlyList<GarAddressObject> Items { get; init; } = [];
+}
+
+/// <summary>Результат проверки вложенности одного объекта ФИАС в иерархию другого.</summary>
+public sealed record GarDescendantCheckResponse
+{
+    public required long AncestorId { get; init; }
+
+    public required long DescendantId { get; init; }
+
+    public required bool IsDescendant { get; init; }
+}
+
+/// <summary>Результат проверки наличия дочерних объектов ФИАС.</summary>
+public sealed record GarHasDescendantsResponse
+{
+    public required long ParentId { get; init; }
+
+    public required int UpToLevel { get; init; }
+
+    public required bool HasDescendants { get; init; }
+}

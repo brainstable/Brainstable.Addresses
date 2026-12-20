@@ -201,6 +201,128 @@ public sealed class FiasClientTests
         Assert.Equal("FIAS_PROVIDER_ERROR", exception.Code);
     }
 
+    [Fact]
+    public async Task GetAddressHints_sends_search_string_and_reads_plain_hint_fields()
+    {
+        var (client, _, api) = CreateClient(
+            apiResponder: (_, _) => Task.FromResult(JsonResponse("""
+                {
+                  "hints": [
+                    {
+                      "object_id": 57156938,
+                      "path": "1405113.1410674.57156938",
+                      "full_name": "г. Москва, ул. Тверская, д. 7",
+                      "full_name_html": "г. <span class='highlight'>Москва</span>, ул. Тверская, д. 7"
+                    }
+                  ]
+                }
+                """)));
+
+        var hints = await client.GetAddressHintsAsync("Москва, Тверская, 7", CancellationToken.None);
+
+        var hint = Assert.Single(hints);
+        Assert.Equal(57156938, hint.ObjectId);
+        Assert.Equal("1405113.1410674.57156938", hint.Path);
+        Assert.Equal("г. Москва, ул. Тверская, д. 7", hint.FullName);
+        Assert.Contains("highlight", hint.FullNameHtml);
+        var request = Assert.Single(api.RequestUris);
+        Assert.EndsWith("/GetAddressHint", request.AbsolutePath, StringComparison.Ordinal);
+        var query = QueryHelpers.ParseQuery(request.Query);
+        Assert.Equal("Москва, Тверская, 7", query["search_string"].ToString());
+        Assert.Equal("1", query["address_type"].ToString());
+    }
+
+    [Fact]
+    public async Task GetAddressItems_posts_snake_case_filter_and_reads_addresses()
+    {
+        string? capturedBody = null;
+        var (client, _, api) = CreateClient(apiResponder: async (request, _) =>
+        {
+            capturedBody = await request.Content!.ReadAsStringAsync();
+            return JsonResponse(AddressJson);
+        });
+
+        var items = await client.GetAddressItemsAsync(
+            new FiasAddressFilter
+            {
+                Path = "1405113.1410674",
+                AddressLevel = 10,
+                NamePart = "Тверская",
+                AddressType = 1,
+                IncludeDescendants = true,
+                IncludeHist = false,
+            },
+            CancellationToken.None);
+
+        var item = Assert.Single(items);
+        Assert.Equal(42023943, item.ObjectId);
+        var request = Assert.Single(api.RequestUris);
+        Assert.EndsWith("/GetAddressItems", request.AbsolutePath, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, request.Query);
+        Assert.NotNull(capturedBody);
+        using var body = JsonDocument.Parse(capturedBody);
+        var root = body.RootElement;
+        Assert.Equal("1405113.1410674", root.GetProperty("path").GetString());
+        Assert.Equal(10, root.GetProperty("address_level").GetInt32());
+        Assert.Equal("Тверская", root.GetProperty("name_part").GetString());
+        Assert.Equal(1, root.GetProperty("address_type").GetInt32());
+        Assert.True(root.GetProperty("include_descendants").GetBoolean());
+        Assert.False(root.GetProperty("include_hist").GetBoolean());
+        Assert.Equal("application/json", api.RequestHeaders[0]["Accept"]);
+    }
+
+    [Fact]
+    public async Task GetAddressItemsByCadastralNumber_sends_cadastral_query()
+    {
+        var (client, _, api) = CreateClient();
+
+        var items = await client.GetAddressItemsByCadastralNumberAsync(
+            "77:01:0001005:1026",
+            CancellationToken.None);
+
+        Assert.Single(items);
+        var request = Assert.Single(api.RequestUris);
+        Assert.EndsWith("/GetAddressItemByCadastralNumber", request.AbsolutePath, StringComparison.Ordinal);
+        var query = QueryHelpers.ParseQuery(request.Query);
+        Assert.Equal("77:01:0001005:1026", query["cadastral_number"].ToString());
+        Assert.Equal("1", query["address_type"].ToString());
+    }
+
+    [Fact]
+    public async Task IsDescendant_sends_ids_and_reads_check_result()
+    {
+        var (client, _, api) = CreateClient(
+            configureOptions: options => options.AddressType = 2,
+            apiResponder: (_, _) => Task.FromResult(JsonResponse("""{"success":true,"check":true}""")));
+
+        var result = await client.IsDescendantAsync(1405113, 57156938, CancellationToken.None);
+
+        Assert.True(result);
+        var request = Assert.Single(api.RequestUris);
+        Assert.EndsWith("/IsDescendant", request.AbsolutePath, StringComparison.Ordinal);
+        var query = QueryHelpers.ParseQuery(request.Query);
+        Assert.Equal("1405113", query["ancestor"].ToString());
+        Assert.Equal("57156938", query["descendant"].ToString());
+        Assert.Equal("2", query["address_type"].ToString());
+    }
+
+    [Fact]
+    public async Task HasDescendants_sends_parent_level_and_reads_check_result()
+    {
+        var (client, _, api) = CreateClient(
+            apiResponder: (_, _) => Task.FromResult(JsonResponse("""{"success":true,"check":false}""")));
+
+        var result = await client.HasDescendantsAsync(1405113, 10, CancellationToken.None);
+
+        Assert.False(result);
+        var request = Assert.Single(api.RequestUris);
+        Assert.EndsWith("/HasDescendants", request.AbsolutePath, StringComparison.Ordinal);
+        var query = QueryHelpers.ParseQuery(request.Query);
+        Assert.Equal("1405113", query["parent"].ToString());
+        Assert.Equal("10", query["up_to_level"].ToString());
+        Assert.Equal("1", query["address_type"].ToString());
+    }
+
     private static (FiasClient Client, StubHttpMessageHandler Auth, StubHttpMessageHandler Api) CreateClient(
         Func<HttpRequestMessage, int, Task<HttpResponseMessage>>? authResponder = null,
         Func<HttpRequestMessage, int, Task<HttpResponseMessage>>? apiResponder = null,

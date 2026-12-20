@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Brainstable.Addresses.Errors;
 using Microsoft.Extensions.Options;
@@ -30,34 +32,119 @@ internal sealed class FiasClient : IFiasClient
         _logger = logger;
     }
 
-    public Task<IReadOnlyList<FiasAddressItem>> SearchAddressItemsAsync(
+    public async Task<IReadOnlyList<FiasAddressItem>> SearchAddressItemsAsync(
         string searchString,
         CancellationToken cancellationToken)
     {
-        var uri = BuildApiUri("SearchAddressItems", new Dictionary<string, string>
-        {
-            ["search_string"] = searchString,
-            ["address_type"] = _options.AddressType.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
-
-        return SendAsync(uri, cancellationToken);
+        var result = await SendAsync<FiasAddressesResult>(
+            () => CreateGetRequest(
+                "SearchAddressItems",
+                new Dictionary<string, string> { ["search_string"] = searchString }),
+            cancellationToken);
+        return result.Addresses ?? [];
     }
 
-    public Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsByGuidAsync(
+    public async Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsByGuidAsync(
         Guid objectGuid,
         CancellationToken cancellationToken)
     {
-        var uri = BuildApiUri("GetAddressItemByGuid", new Dictionary<string, string>
-        {
-            ["object_guid"] = objectGuid.ToString("D"),
-            ["address_type"] = _options.AddressType.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
-
-        return SendAsync(uri, cancellationToken);
+        var result = await SendAsync<FiasAddressesResult>(
+            () => CreateGetRequest(
+                "GetAddressItemByGuid",
+                new Dictionary<string, string> { ["object_guid"] = objectGuid.ToString("D") }),
+            cancellationToken);
+        return result.Addresses ?? [];
     }
 
-    private async Task<IReadOnlyList<FiasAddressItem>> SendAsync(
-        Uri uri,
+    public async Task<IReadOnlyList<FiasHintItem>> GetAddressHintsAsync(
+        string searchString,
+        CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<FiasHintsResult>(
+            () => CreateGetRequest(
+                "GetAddressHint",
+                new Dictionary<string, string> { ["search_string"] = searchString }),
+            cancellationToken);
+        return result.Hints ?? [];
+    }
+
+    public async Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsAsync(
+        FiasAddressFilter filter,
+        CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<FiasAddressesResult>(
+            () =>
+            {
+                var request = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    BuildApiUri("GetAddressItems", new Dictionary<string, string>()));
+                request.Content = JsonContent.Create(filter, options: JsonOptions);
+                return request;
+            },
+            cancellationToken);
+        return result.Addresses ?? [];
+    }
+
+    public async Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsByCadastralNumberAsync(
+        string cadastralNumber,
+        CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<FiasAddressesResult>(
+            () => CreateGetRequest(
+                "GetAddressItemByCadastralNumber",
+                new Dictionary<string, string> { ["cadastral_number"] = cadastralNumber }),
+            cancellationToken);
+        return result.Addresses ?? [];
+    }
+
+    public async Task<bool> IsDescendantAsync(
+        long ancestorId,
+        long descendantId,
+        CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<FiasCheckResult>(
+            () => CreateGetRequest(
+                "IsDescendant",
+                new Dictionary<string, string>
+                {
+                    ["ancestor"] = ancestorId.ToString(CultureInfo.InvariantCulture),
+                    ["descendant"] = descendantId.ToString(CultureInfo.InvariantCulture),
+                }),
+            cancellationToken);
+        return result.Check;
+    }
+
+    public async Task<bool> HasDescendantsAsync(
+        long parentId,
+        int upToLevel,
+        CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<FiasCheckResult>(
+            () => CreateGetRequest(
+                "HasDescendants",
+                new Dictionary<string, string>
+                {
+                    ["parent"] = parentId.ToString(CultureInfo.InvariantCulture),
+                    ["up_to_level"] = upToLevel.ToString(CultureInfo.InvariantCulture),
+                }),
+            cancellationToken);
+        return result.Check;
+    }
+
+    private HttpRequestMessage CreateGetRequest(
+        string operation,
+        IReadOnlyDictionary<string, string> query)
+    {
+        var queryWithAddressType = new Dictionary<string, string>(query, StringComparer.Ordinal)
+        {
+            ["address_type"] = _options.AddressType.ToString(CultureInfo.InvariantCulture),
+        };
+
+        return new HttpRequestMessage(HttpMethod.Get, BuildApiUri(operation, queryWithAddressType));
+    }
+
+    private async Task<T> SendAsync<T>(
+        Func<HttpRequestMessage> requestFactory,
         CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 2; attempt++)
@@ -70,7 +157,7 @@ internal sealed class FiasClient : IFiasClient
             try
             {
                 var client = _httpClientFactory.CreateClient(FiasHttpClients.Api);
-                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                using var request = requestFactory();
                 request.Headers.TryAddWithoutValidation("master-token", token);
                 request.Headers.Accept.ParseAdd("application/json");
 
@@ -106,12 +193,16 @@ internal sealed class FiasClient : IFiasClient
                 }
 
                 await using var stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
-                var result = await JsonSerializer.DeserializeAsync<FiasAddressesResult>(
+                var result = await JsonSerializer.DeserializeAsync<T>(
                     stream,
                     JsonOptions,
                     timeoutCts.Token);
 
-                return result?.Addresses ?? [];
+                return result ?? throw new ApiException(
+                    StatusCodes.Status502BadGateway,
+                    "FIAS_PROVIDER_ERROR",
+                    "Ошибка ФИАС",
+                    "Сервис ФИАС вернул пустой ответ.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -168,6 +259,11 @@ internal sealed class FiasClient : IFiasClient
     {
         var baseUrl = _options.BaseUrl.EndsWith('/') ? _options.BaseUrl : $"{_options.BaseUrl}/";
         var endpoint = new Uri(new Uri(baseUrl, UriKind.Absolute), path);
+        if (query.Count == 0)
+        {
+            return endpoint;
+        }
+
         var queryString = string.Join(
             '&',
             query.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));

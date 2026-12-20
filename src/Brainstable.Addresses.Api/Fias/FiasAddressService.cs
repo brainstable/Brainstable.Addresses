@@ -20,6 +20,7 @@ internal sealed class FiasAddressService : IFiasAddressService
     private const double PartialStreetConfidence = 0.55;
     private const double AmbiguousConfidence = 0.5;
     private const double GenericConfidence = 0.7;
+    private const int MaxHints = 10;
 
     private static readonly Regex HouseNumberRegex = new(
         @"(?:дом|владение|здание|гараж|сооружение)\s+([^\s,]+)",
@@ -115,6 +116,128 @@ internal sealed class FiasAddressService : IFiasAddressService
                    "Ошибка ФИАС",
                    "API ФИАС вернул объект без GUID.");
     }
+
+    public async Task<GarHintsResponse> GetHintsAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        var normalizedQuery = query.Trim();
+        var hints = await _fiasClient.GetAddressHintsAsync(normalizedQuery, cancellationToken);
+
+        return new GarHintsResponse
+        {
+            Query = normalizedQuery,
+            Hints = hints
+                .Where(hint => hint.ObjectId > 0)
+                .Take(MaxHints)
+                .Select(hint => new GarHint
+                {
+                    ObjectId = hint.ObjectId,
+                    Path = hint.Path,
+                    FullName = hint.FullName,
+                })
+                .ToArray(),
+        };
+    }
+
+    public async Task<GarItemsResponse> GetItemsAsync(
+        GarItemsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var filter = new FiasAddressFilter
+        {
+            Path = NullIfWhiteSpace(request.Path),
+            NamePart = NullIfWhiteSpace(request.NamePart),
+            AddressLevel = request.AddressLevel,
+            AddressType = _options.AddressType,
+            IncludeDescendants = request.IncludeDescendants ? true : null,
+            IncludeHist = request.IncludeHist ? true : null,
+        };
+        var items = await _fiasClient.GetAddressItemsAsync(filter, cancellationToken);
+        var mapped = MapItems(items);
+        var hasMore = mapped.Count > request.Limit;
+
+        return new GarItemsResponse
+        {
+            Items = mapped.Take(request.Limit).ToArray(),
+            HasMore = hasMore,
+        };
+    }
+
+    public async Task<GarCadastralLookupResponse> GetByCadastralNumberAsync(
+        string cadastralNumber,
+        CancellationToken cancellationToken)
+    {
+        var items = await _fiasClient.GetAddressItemsByCadastralNumberAsync(
+            cadastralNumber.Trim(),
+            cancellationToken);
+        var mapped = MapItems(items);
+
+        if (mapped.Count == 0)
+        {
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "GAR_OBJECT_NOT_FOUND",
+                "Объект ГАР не найден",
+                "В ГАР не найден объект с указанным кадастровым номером.");
+        }
+
+        return new GarCadastralLookupResponse { Items = mapped };
+    }
+
+    public async Task<GarDescendantCheckResponse> IsDescendantAsync(
+        long ancestorId,
+        long descendantId,
+        CancellationToken cancellationToken)
+    {
+        var isDescendant = await _fiasClient.IsDescendantAsync(
+            ancestorId,
+            descendantId,
+            cancellationToken);
+
+        return new GarDescendantCheckResponse
+        {
+            AncestorId = ancestorId,
+            DescendantId = descendantId,
+            IsDescendant = isDescendant,
+        };
+    }
+
+    public async Task<GarHasDescendantsResponse> HasDescendantsAsync(
+        long parentId,
+        int upToLevel,
+        CancellationToken cancellationToken)
+    {
+        var hasDescendants = await _fiasClient.HasDescendantsAsync(
+            parentId,
+            upToLevel,
+            cancellationToken);
+
+        return new GarHasDescendantsResponse
+        {
+            ParentId = parentId,
+            UpToLevel = upToLevel,
+            HasDescendants = hasDescendants,
+        };
+    }
+
+    private static List<GarAddressObject> MapItems(IEnumerable<FiasAddressItem> items)
+    {
+        var mapped = new List<GarAddressObject>();
+        foreach (var item in items)
+        {
+            var mappedItem = FiasObjectMapper.MapOrNull(item);
+            if (mappedItem is not null)
+            {
+                mapped.Add(mappedItem);
+            }
+        }
+
+        return mapped;
+    }
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private GarMatchResult Match(
         AddressComponents components,

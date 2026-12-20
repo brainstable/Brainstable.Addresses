@@ -76,9 +76,34 @@ internal sealed class StubFiasClient : IFiasClient
     public Func<Guid, IReadOnlyList<FiasAddressItem>> GuidHandler { get; set; } =
         _ => [];
 
+    public Func<string, IReadOnlyList<FiasHintItem>> HintHandler { get; set; } =
+        _ => [];
+
+    public Func<FiasAddressFilter, IReadOnlyList<FiasAddressItem>> ItemsHandler { get; set; } =
+        _ => [];
+
+    public Func<string, IReadOnlyList<FiasAddressItem>> CadastralHandler { get; set; } =
+        _ => [];
+
+    public Func<long, long, bool> IsDescendantHandler { get; set; } =
+        (_, _) => false;
+
+    public Func<long, int, bool> HasDescendantsHandler { get; set; } =
+        (_, _) => false;
+
     public List<string> SearchRequests { get; } = [];
 
     public List<Guid> GuidRequests { get; } = [];
+
+    public List<string> HintRequests { get; } = [];
+
+    public List<FiasAddressFilter> ItemsRequests { get; } = [];
+
+    public List<string> CadastralRequests { get; } = [];
+
+    public List<(long Ancestor, long Descendant)> DescendantRequests { get; } = [];
+
+    public List<(long Parent, int UpToLevel)> HasDescendantsRequests { get; } = [];
 
     public Task<IReadOnlyList<FiasAddressItem>> SearchAddressItemsAsync(
         string searchString,
@@ -94,5 +119,47 @@ internal sealed class StubFiasClient : IFiasClient
     {
         GuidRequests.Add(objectGuid);
         return Task.FromResult(GuidHandler(objectGuid));
+    }
+
+    public Task<IReadOnlyList<FiasHintItem>> GetAddressHintsAsync(
+        string searchString,
+        CancellationToken cancellationToken)
+    {
+        HintRequests.Add(searchString);
+        return Task.FromResult(HintHandler(searchString));
+    }
+
+    public Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsAsync(
+        FiasAddressFilter filter,
+        CancellationToken cancellationToken)
+    {
+        ItemsRequests.Add(filter);
+        return Task.FromResult(ItemsHandler(filter));
+    }
+
+    public Task<IReadOnlyList<FiasAddressItem>> GetAddressItemsByCadastralNumberAsync(
+        string cadastralNumber,
+        CancellationToken cancellationToken)
+    {
+        CadastralRequests.Add(cadastralNumber);
+        return Task.FromResult(CadastralHandler(cadastralNumber));
+    }
+
+    public Task<bool> IsDescendantAsync(
+        long ancestorId,
+        long descendantId,
+        CancellationToken cancellationToken)
+    {
+        DescendantRequests.Add((ancestorId, descendantId));
+        return Task.FromResult(IsDescendantHandler(ancestorId, descendantId));
+    }
+
+    public Task<bool> HasDescendantsAsync(
+        long parentId,
+        int upToLevel,
+        CancellationToken cancellationToken)
+    {
+        HasDescendantsRequests.Add((parentId, upToLevel));
+        return Task.FromResult(HasDescendantsHandler(parentId, upToLevel));
     }
 }

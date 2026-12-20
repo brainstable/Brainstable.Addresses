@@ -174,6 +174,157 @@ public sealed class GarApiIntegrationTests : IDisposable
         Assert.Equal(404, missing.RootElement.GetProperty("status").GetInt32());
     }
 
+    [Fact]
+    public async Task Get_gar_hints_returns_plain_text_hints_and_validates_query()
+    {
+        _factory.Fias.HintHandler = query =>
+        [
+            new FiasHintItem
+            {
+                ObjectId = 57156938,
+                Path = "1405113.1410674.57156938",
+                FullName = "г. Москва, ул. Тверская, д. 7",
+                FullNameHtml = "г. <span class='highlight'>Москва</span>, ул. Тверская, д. 7",
+            },
+        ];
+
+        var response = await _client.GetAsync(
+            "/api/v1/gar/hints?query=" + Uri.EscapeDataString("  Москва, Тверская  "));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        Assert.Equal("Москва, Тверская", root.GetProperty("query").GetString());
+        var hint = root.GetProperty("hints").EnumerateArray().Single();
+        Assert.Equal(57156938, hint.GetProperty("objectId").GetInt64());
+        Assert.Equal("1405113.1410674.57156938", hint.GetProperty("path").GetString());
+        Assert.Equal("г. Москва, ул. Тверская, д. 7", hint.GetProperty("fullName").GetString());
+        Assert.False(hint.TryGetProperty("fullNameHtml", out _));
+        Assert.Equal("Москва, Тверская", Assert.Single(_factory.Fias.HintRequests));
+
+        var invalidResponse = await _client.GetAsync("/api/v1/gar/hints?query=" + Uri.EscapeDataString("  "));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        using var invalid = JsonDocument.Parse(await invalidResponse.Content.ReadAsStringAsync());
+        Assert.Equal("VALIDATION_ERROR", invalid.RootElement.GetProperty("code").GetString());
+        Assert.Contains(
+            "Укажите часть адреса для подсказки.",
+            invalid.RootElement.GetProperty("errors").GetProperty("query")
+                .EnumerateArray().Select(item => item.GetString()));
+    }
+
+    [Fact]
+    public async Task Post_gar_items_maps_filter_limits_result_and_requires_path_or_name_part()
+    {
+        _factory.Fias.ItemsHandler = _ =>
+        [
+            Item(1, Guid.NewGuid(), 10, "город Москва, улица Тверская, дом 1"),
+            Item(2, Guid.NewGuid(), 10, "город Москва, улица Тверская, дом 2"),
+            Item(3, Guid.NewGuid(), 10, "город Москва, улица Тверская, дом 3"),
+        ];
+
+        var response = await _client.PostAsJsonAsync(
+            "/api/v1/gar/items",
+            new
+            {
+                path = "1405113.1410674",
+                namePart = "Тверская",
+                addressLevel = 10,
+                includeDescendants = true,
+                limit = 2,
+            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        Assert.Equal(2, root.GetProperty("items").GetArrayLength());
+        Assert.True(root.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(1, root.GetProperty("items")[0].GetProperty("objectId").GetInt64());
+        var filter = Assert.Single(_factory.Fias.ItemsRequests);
+        Assert.Equal("1405113.1410674", filter.Path);
+        Assert.Equal("Тверская", filter.NamePart);
+        Assert.Equal(10, filter.AddressLevel);
+        Assert.Equal(1, filter.AddressType);
+        Assert.True(filter.IncludeDescendants);
+        Assert.Null(filter.IncludeHist);
+
+        var invalidResponse = await _client.PostAsJsonAsync("/api/v1/gar/items", new { limit = 2 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        using var invalid = JsonDocument.Parse(await invalidResponse.Content.ReadAsStringAsync());
+        Assert.Equal("VALIDATION_ERROR", invalid.RootElement.GetProperty("code").GetString());
+        Assert.True(invalid.RootElement.GetProperty("errors").TryGetProperty("path", out _));
+    }
+
+    [Fact]
+    public async Task Get_gar_object_by_cadastral_number_returns_list_or_404()
+    {
+        _factory.Fias.CadastralHandler = number => number == "77:01:0001005:1026"
+            ?
+            [
+                Item(
+                    57156938,
+                    HouseGuid,
+                    10,
+                    "город Москва, улица Тверская, дом 7",
+                    postalCode: "125009"),
+            ]
+            : [];
+
+        var response = await _client.GetAsync(
+            "/api/v1/gar/objects/by-cadastral-number?cadastralNumber=" +
+            Uri.EscapeDataString("77:01:0001005:1026"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var item = document.RootElement.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(HouseGuid.ToString("D"), item.GetProperty("objectGuid").GetString());
+        Assert.Equal("77:01:0001005:1026", Assert.Single(_factory.Fias.CadastralRequests));
+
+        var missingResponse = await _client.GetAsync(
+            "/api/v1/gar/objects/by-cadastral-number?cadastralNumber=" +
+            Uri.EscapeDataString("77:01:0000000:0"));
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+        using var missing = JsonDocument.Parse(await missingResponse.Content.ReadAsStringAsync());
+        Assert.Equal("GAR_OBJECT_NOT_FOUND", missing.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Gar_hierarchy_checks_return_results_and_validate_ids()
+    {
+        _factory.Fias.IsDescendantHandler = (ancestor, descendant) =>
+            ancestor == 1405113 && descendant == 57156938;
+        _factory.Fias.HasDescendantsHandler = (parent, level) =>
+            parent == 1405113 && level == 10;
+
+        var descendantResponse = await _client.GetAsync(
+            "/api/v1/gar/hierarchy/is-descendant?ancestorId=1405113&descendantId=57156938");
+        Assert.Equal(HttpStatusCode.OK, descendantResponse.StatusCode);
+        using (var descendant = JsonDocument.Parse(await descendantResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.True(descendant.RootElement.GetProperty("isDescendant").GetBoolean());
+            Assert.Equal(1405113, descendant.RootElement.GetProperty("ancestorId").GetInt64());
+            Assert.Equal(57156938, descendant.RootElement.GetProperty("descendantId").GetInt64());
+        }
+
+        var childrenResponse = await _client.GetAsync(
+            "/api/v1/gar/hierarchy/has-descendants?parentId=1405113&upToLevel=10");
+        Assert.Equal(HttpStatusCode.OK, childrenResponse.StatusCode);
+        using (var children = JsonDocument.Parse(await childrenResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.True(children.RootElement.GetProperty("hasDescendants").GetBoolean());
+            Assert.Equal(1405113, children.RootElement.GetProperty("parentId").GetInt64());
+            Assert.Equal(10, children.RootElement.GetProperty("upToLevel").GetInt32());
+        }
+
+        Assert.Equal((1405113L, 57156938L), Assert.Single(_factory.Fias.DescendantRequests));
+        Assert.Equal((1405113L, 10), Assert.Single(_factory.Fias.HasDescendantsRequests));
+
+        var invalidResponse = await _client.GetAsync(
+            "/api/v1/gar/hierarchy/is-descendant?ancestorId=0&descendantId=57156938");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        using var invalid = JsonDocument.Parse(await invalidResponse.Content.ReadAsStringAsync());
+        Assert.Equal("VALIDATION_ERROR", invalid.RootElement.GetProperty("code").GetString());
+    }
+
     public void Dispose()
     {
         _client.Dispose();
