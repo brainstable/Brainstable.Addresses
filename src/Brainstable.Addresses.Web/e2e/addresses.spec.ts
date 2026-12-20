@@ -6,6 +6,7 @@ import {
   reverseFixture,
   routeFixture,
   warningNormalizeFixture,
+  weatherStationFixture,
 } from '../src/test/fixtures'
 
 const ONE_PIXEL_PNG = Buffer.from(
@@ -37,6 +38,7 @@ interface BackendMock {
     toLatitude: number
     toLongitude: number
   }[]
+  weatherRequests: string[]
 }
 
 async function mockBackend(
@@ -54,6 +56,8 @@ async function mockBackend(
       toLatitude: number
       toLongitude: number
     }) => MockResult
+    weatherStatus?: () => MockResult
+    weatherLookup?: (wmoId: string) => MockResult
     postalStatus?: () => MockResult
     postalLookup?: (index: string) => MockResult
     postalRefresh?: () => MockResult
@@ -66,6 +70,7 @@ async function mockBackend(
     hintRequests: [],
     reverseRequests: [],
     routeRequests: [],
+    weatherRequests: [],
   }
 
   await page.route('**/tile.openstreetmap.org/**', async (route) => {
@@ -238,6 +243,42 @@ async function mockBackend(
     calls.routeRequests.push(request)
     const result = handlers.route?.(request) ?? { status: 200, body: routeFixture }
     await fulfillResult(route, result)
+  })
+
+  await page.route('**/api/v1/weather-stations/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/status')) {
+      await fulfillResult(
+        route,
+        handlers.weatherStatus?.() ?? {
+          body: {
+            stationCount: 0,
+            withRussianNameCount: 0,
+            withEnglishNameCount: 0,
+            withElevationCount: 0,
+            sources: [],
+          },
+        },
+      )
+      return
+    }
+
+    const wmoId = decodeURIComponent(url.pathname.split('/').pop() ?? '')
+    calls.weatherRequests.push(wmoId)
+    await fulfillResult(
+      route,
+      handlers.weatherLookup?.(wmoId) ?? {
+        status: 404,
+        body: {
+          title: 'Метеостанция не найдена',
+          status: 404,
+          code: 'WEATHER_STATION_NOT_FOUND',
+          detail: `В справочнике метеостанций нет записи с WMO ID ${wmoId}.`,
+          instance: url.pathname,
+          traceId: 'trace-e2e',
+        },
+      },
+    )
   })
 
   return calls
@@ -705,4 +746,48 @@ test('строит маршрут между точками и показыва�
       toLongitude: 37.61101,
     },
   ])
+})
+
+test('находит метеостанцию по SYNOP/WMO ID и показывает русское название', async ({ page }) => {
+  const calls = await mockBackend(page, {
+    weatherStatus: () => ({
+      body: {
+        stationCount: 16587,
+        withRussianNameCount: 15528,
+        withEnglishNameCount: 16558,
+        withElevationCount: 16061,
+        sources: [
+          { source: 'f2re/MeteoStantions (GitHub)', count: 15433 },
+          { source: 'meteomaps.ru', count: 1138 },
+          { source: 'ЕСИМО / РИХМИ-ВДЦ', count: 16 },
+        ],
+      },
+    }),
+    weatherLookup: (wmoId) => ({
+      body: {
+        wmoId,
+        stations: [weatherStationFixture],
+      },
+    }),
+  })
+  await page.goto('/')
+
+  const section = page.getByRole('region', { name: 'Метеостанция по SYNOP / WMO ID' })
+  await expect(section).toBeVisible()
+  await expect(section).toContainText(
+    /Станций в справочнике: 16\s587 · с русскими названиями: 15\s528/,
+  )
+  await expect(section.getByLabel('WMO ID метеостанции', { exact: true })).toHaveValue('27612')
+
+  await section.getByRole('button', { name: 'Найти станцию', exact: true }).click()
+
+  await expect(
+    section.getByRole('heading', { name: 'Москва', exact: true }),
+  ).toBeVisible()
+  await expect(section).toContainText('Moscow')
+  await expect(section).toContainText('Российская Федерация')
+  await expect(section).toContainText('147 м')
+  await expect(section).toContainText('WMO 27612')
+  await expect(section).toContainText('Источник: f2re/MeteoStantions')
+  expect(calls.weatherRequests).toEqual(['27612'])
 })

@@ -293,6 +293,36 @@ export interface RouteResponse {
   steps: RouteStep[]
 }
 
+export interface WeatherStation {
+  wmoId: string
+  nameRu: string | null
+  nameEn: string | null
+  countryRu: string | null
+  countryEn: string | null
+  latitude: number
+  longitude: number
+  elevationMeters: number | null
+  source: string | null
+}
+
+export interface WeatherStationLookupResponse {
+  wmoId: string
+  stations: WeatherStation[]
+}
+
+export interface WeatherStationSourceCount {
+  source: string
+  count: number
+}
+
+export interface WeatherStationStatusResponse {
+  stationCount: number
+  withRussianNameCount: number
+  withEnglishNameCount: number
+  withElevationCount: number
+  sources: WeatherStationSourceCount[]
+}
+
 export interface ApiProblem {
   title?: string
   status?: number

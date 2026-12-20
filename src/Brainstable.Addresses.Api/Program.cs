@@ -7,6 +7,7 @@ using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Brainstable.Addresses.Postal;
 using Brainstable.Addresses.Routing;
+using Brainstable.Addresses.WeatherStations;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.EventLog;
@@ -155,6 +156,7 @@ builder.Services.AddHttpClient(
 builder.Services.AddSingleton<IPostalReferenceImporter, PostalReferenceImporter>();
 builder.Services.AddSingleton<IPostalReferenceService, PostalReferenceService>();
 builder.Services.AddHostedService<PostalReferenceSyncService>();
+builder.Services.AddSingleton<IWeatherStationCatalog, WeatherStationCatalog>();
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>

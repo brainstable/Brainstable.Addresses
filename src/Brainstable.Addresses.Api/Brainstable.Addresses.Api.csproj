@@ -18,4 +18,8 @@
     <InternalsVisibleTo Include="Brainstable.Addresses.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="WeatherStations\weather-stations.json.gz" />
+  </ItemGroup>
+
 </Project>

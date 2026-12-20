@@ -6,6 +6,7 @@ import type {
   NormalizeAddressResponse,
   ReverseGeocodeResponse,
   RouteResponse,
+  WeatherStation,
 } from '../api/types'
 
 export const normalizeFixture: NormalizeAddressResponse = {
@@ -113,6 +114,18 @@ export const routeFixture: RouteResponse = {
       maneuverModifier: 'right',
     },
   ],
+}
+
+export const weatherStationFixture: WeatherStation = {
+  wmoId: '27612',
+  nameRu: 'Москва',
+  nameEn: 'Moscow',
+  countryRu: 'Российская Федерация',
+  countryEn: null,
+  latitude: 55.83,
+  longitude: 37.61,
+  elevationMeters: 147,
+  source: 'https://github.com/f2re/MeteoStantions',
 }
 
 export const warningNormalizeFixture: NormalizeAddressResponse = {

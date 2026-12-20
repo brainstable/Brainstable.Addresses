@@ -13,6 +13,7 @@ import {
   reverseFixture,
   routeFixture,
   warningNormalizeFixture,
+  weatherStationFixture,
 } from './test/fixtures'
 
 vi.mock('./components/AddressMap', () => ({
@@ -77,6 +78,8 @@ function mockApi(
     geocode?: FetchHandler
     reverse?: FetchHandler
     route?: FetchHandler
+    weatherStatus?: FetchHandler
+    weatherLookup?: FetchHandler
     gar?: FetchHandler
     hints?: FetchHandler
     cadastral?: FetchHandler
@@ -112,6 +115,27 @@ function mockApi(
     }
     if (url.startsWith('/api/v1/routes?')) {
       return handlers.route ? handlers.route(init) : createMockResponse(200, routeFixture)
+    }
+    if (url === '/api/v1/weather-stations/status') {
+      return handlers.weatherStatus
+        ? handlers.weatherStatus(init)
+        : createMockResponse(200, {
+            stationCount: 0,
+            withRussianNameCount: 0,
+            withEnglishNameCount: 0,
+            withElevationCount: 0,
+            sources: [],
+          })
+    }
+    if (/^\/api\/v1\/weather-stations\/\d{5}$/.test(url)) {
+      return handlers.weatherLookup
+        ? handlers.weatherLookup(init)
+        : createMockResponse(404, {
+            title: 'Метеостанция не найдена',
+            status: 404,
+            code: 'WEATHER_STATION_NOT_FOUND',
+            detail: 'В справочнике метеостанций нет записи с таким WMO ID.',
+          })
     }
     if (url === '/api/v1/addresses/gar/match') {
       return handlers.gar ? handlers.gar(init) : createMockResponse(200, garFixture)
@@ -1077,5 +1101,68 @@ describe('App', () => {
       fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/routes')),
     ).toBe(false)
     expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+  })
+
+  it('находит метеостанцию по WMO ID и показывает русское и исходное названия', async () => {
+    const fetchMock = mockApi({
+      weatherStatus: () =>
+        createMockResponse(200, {
+          stationCount: 16587,
+          withRussianNameCount: 15528,
+          withEnglishNameCount: 16558,
+          withElevationCount: 16061,
+          sources: [
+            { source: 'f2re/MeteoStantions (GitHub)', count: 15433 },
+            { source: 'meteomaps.ru', count: 1138 },
+            { source: 'ЕСИМО / РИХМИ-ВДЦ', count: 16 },
+          ],
+        }),
+      weatherLookup: () =>
+        createMockResponse(200, {
+          wmoId: '27612',
+          stations: [weatherStationFixture],
+        }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(
+      await screen.findByText(/Станций в справочнике: 16\s587 · с русскими названиями: 15\s528/),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('WMO ID метеостанции')).toHaveValue('27612')
+
+    await user.click(screen.getByRole('button', { name: 'Найти станцию' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Москва' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Moscow')).toBeInTheDocument()
+    expect(screen.getByText('Российская Федерация')).toBeInTheDocument()
+    expect(screen.getByText('147 м')).toBeInTheDocument()
+    expect(screen.getByText('WMO 27612')).toBeInTheDocument()
+    expect(screen.getByText('Источник: f2re/MeteoStantions')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/weather-stations/27612')).toHaveLength(1)
+  })
+
+  it('проверяет пятизначный WMO ID до запроса', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const input = screen.getByLabelText('WMO ID метеостанции')
+    await user.clear(input)
+    await user.type(input, '1234')
+    await user.click(screen.getByRole('button', { name: 'Найти станцию' }))
+
+    expect(
+      await screen.findByText('Введите пятизначный WMO ID метеостанции.'),
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some((call) =>
+        /^\/api\/v1\/weather-stations\/\d{5}$/.test(String(call[0])),
+      ),
+    ).toBe(false)
   })
 })

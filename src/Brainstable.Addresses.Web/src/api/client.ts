@@ -19,6 +19,8 @@ import type {
   PostalReferenceStatusResponse,
   ReverseGeocodeResponse,
   RouteResponse,
+  WeatherStationLookupResponse,
+  WeatherStationStatusResponse,
 } from './types'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
@@ -206,6 +208,23 @@ export const apiClient = {
       toLongitude: String(toLongitude),
     }).toString()
     return request<RouteResponse>(`/api/v1/routes?${search}`, { signal })
+  },
+
+  getWeatherStation(
+    wmoId: string,
+    signal?: AbortSignal,
+  ): Promise<WeatherStationLookupResponse> {
+    return request<WeatherStationLookupResponse>(
+      `/api/v1/weather-stations/${encodeURIComponent(wmoId)}`,
+      { signal },
+    )
+  },
+
+  getWeatherStationStatus(signal?: AbortSignal): Promise<WeatherStationStatusResponse> {
+    return request<WeatherStationStatusResponse>(
+      '/api/v1/weather-stations/status',
+      { signal },
+    )
   },
 
   matchGar(address: string, signal?: AbortSignal): Promise<GarMatchResponse> {

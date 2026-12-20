@@ -17,6 +17,7 @@ import { LoadingCard } from './components/LoadingCard'
 import { MapPlaceholder, type MapPlaceholderState } from './components/MapPlaceholder'
 import { ReverseGeocodeSection } from './components/ReverseGeocodeSection'
 import { RouteSection } from './components/RouteSection'
+import { WeatherStationSection } from './components/WeatherStationSection'
 import { StatusBadge } from './components/StatusBadge'
 import { useApiHealth } from './hooks/useApiHealth'
 import {
@@ -357,6 +358,8 @@ export default function App() {
         <ReverseGeocodeSection />
 
         <RouteSection />
+
+        <WeatherStationSection />
 
         <GarTools />
 
