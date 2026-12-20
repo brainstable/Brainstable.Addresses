@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text;
+using Brainstable.Addresses.Contracts;
 using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Postal;
+using Brainstable.Addresses.Routing;
 
 namespace Brainstable.Addresses.Tests;
 
@@ -191,5 +193,21 @@ internal sealed class StubPostalReferenceImporter : IPostalReferenceImporter
     {
         Calls++;
         return Handler(cancellationToken);
+    }
+}
+
+internal sealed class StubRoutingProvider : IRoutingProvider
+{
+    public Func<RoutingQuery, CancellationToken, Task<RouteResponse?>> Handler { get; set; } =
+        (_, _) => Task.FromResult<RouteResponse?>(null);
+
+    public List<RoutingQuery> Requests { get; } = [];
+
+    public Task<RouteResponse?> RouteAsync(
+        RoutingQuery query,
+        CancellationToken cancellationToken)
+    {
+        Requests.Add(query);
+        return Handler(query, cancellationToken);
     }
 }

@@ -1,6 +1,7 @@
 using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Postal;
+using Brainstable.Addresses.Routing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,8 @@ internal sealed class ApiFactory : WebApplicationFactory<Program>
 
     public StubPostalReferenceImporter Postal { get; } = new();
 
+    public StubRoutingProvider Routing { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -38,6 +41,8 @@ internal sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<IFiasClient>(Fias);
             services.RemoveAll<IPostalReferenceImporter>();
             services.AddSingleton<IPostalReferenceImporter>(Postal);
+            services.RemoveAll<IRoutingProvider>();
+            services.AddSingleton<IRoutingProvider>(Routing);
         });
     }
 

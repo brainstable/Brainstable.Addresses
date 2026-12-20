@@ -6,6 +6,7 @@ using Brainstable.Addresses.GarIndex;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Brainstable.Addresses.Postal;
+using Brainstable.Addresses.Routing;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.EventLog;
@@ -75,6 +76,27 @@ builder.Services.AddHttpClient<IGeocodingProvider, NominatimGeocodingProvider>((
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
 builder.Services.AddSingleton<IGeocodingService, GeocodingService>();
+builder.Services.AddOptions<RoutingOptions>()
+    .Bind(builder.Configuration.GetSection(RoutingOptions.SectionName))
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.BaseUrl) && IsAbsoluteHttpUrl(options.BaseUrl),
+        "Routing:BaseUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Profile) &&
+                   options.Profile.Length <= 32 &&
+                   options.Profile.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'),
+        "Routing:Profile должен содержать от 1 до 32 латинских букв, цифр, дефиса или подчёркивания.")
+    .Validate(
+        options => options.TimeoutSeconds is >= 1 and <= 120,
+        "Routing:TimeoutSeconds должен быть от 1 до 120.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<IRoutingProvider, OsrmRoutingProvider>((_, client) =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Brainstable.Addresses/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
+builder.Services.AddSingleton<IRoutingService, RoutingService>();
 builder.Services.AddOptions<FiasOptions>()
     .Bind(builder.Configuration.GetSection(FiasOptions.SectionName))
     .Validate(options => IsAbsoluteHttpUrl(options.BaseUrl), "Fias:BaseUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
