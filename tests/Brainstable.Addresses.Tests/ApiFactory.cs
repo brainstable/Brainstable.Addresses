@@ -1,5 +1,6 @@
 using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Postal;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,18 +19,25 @@ internal sealed class ApiFactory : WebApplicationFactory<Program>
 
     public StubFiasClient Fias { get; } = new();
 
+    public StubPostalReferenceImporter Postal { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         Directory.CreateDirectory(_dataDirectory);
         builder.UseSetting("GarIndex:DatabasePath", Path.Combine(_dataDirectory, "gar-index.db"));
         builder.UseSetting("GarIndex:RefreshIntervalMinutes", "0");
+        builder.UseSetting("PostalReference:DatabasePath", Path.Combine(_dataDirectory, "postal-reference.db"));
+        builder.UseSetting("PostalReference:RefreshOnStartup", "false");
+        builder.UseSetting("PostalReference:RefreshIntervalMinutes", "0");
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IGeocodingProvider>();
             services.AddSingleton<IGeocodingProvider>(Geocoding);
             services.RemoveAll<IFiasClient>();
             services.AddSingleton<IFiasClient>(Fias);
+            services.RemoveAll<IPostalReferenceImporter>();
+            services.AddSingleton<IPostalReferenceImporter>(Postal);
         });
     }
 

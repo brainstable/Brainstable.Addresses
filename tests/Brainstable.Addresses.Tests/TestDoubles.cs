@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Postal;
 
 namespace Brainstable.Addresses.Tests;
 
@@ -161,5 +162,21 @@ internal sealed class StubFiasClient : IFiasClient
     {
         HasDescendantsRequests.Add((parentId, upToLevel));
         return Task.FromResult(HasDescendantsHandler(parentId, upToLevel));
+    }
+}
+
+internal sealed class StubPostalReferenceImporter : IPostalReferenceImporter
+{
+    public Func<CancellationToken, Task<PostalReferenceSnapshot>> Handler { get; set; } =
+        _ => Task.FromResult(new PostalReferenceSnapshot(
+            new Uri("https://www.pochta.ru/assets/P_Indx_test.zip"),
+            []));
+
+    public int Calls { get; private set; }
+
+    public Task<PostalReferenceSnapshot> DownloadAsync(CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Handler(cancellationToken);
     }
 }

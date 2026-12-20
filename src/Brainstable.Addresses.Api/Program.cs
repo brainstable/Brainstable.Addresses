@@ -5,6 +5,7 @@ using Brainstable.Addresses.Fias;
 using Brainstable.Addresses.GarIndex;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
+using Brainstable.Addresses.Postal;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.EventLog;
@@ -106,6 +107,32 @@ builder.Services.AddOptions<GarIndexOptions>()
     .ValidateOnStart();
 builder.Services.AddSingleton<IGarLocalIndex, GarLocalIndex>();
 builder.Services.AddHostedService<GarIndexRefreshService>();
+builder.Services.AddOptions<PostalReferenceOptions>()
+    .Bind(builder.Configuration.GetSection(PostalReferenceOptions.SectionName))
+    .Validate(
+        options => !options.Enabled ||
+                   (!string.IsNullOrWhiteSpace(options.DatabasePath) && options.DatabasePath.Length <= 500),
+        "PostalReference:DatabasePath должен быть непустым путём длиной до 500 символов.")
+    .Validate(options => IsAbsoluteHttpUrl(options.SourcePageUrl), "PostalReference:SourcePageUrl должен быть абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(
+        options => string.IsNullOrWhiteSpace(options.ZipUrl) || IsAbsoluteHttpUrl(options.ZipUrl),
+        "PostalReference:ZipUrl должен быть пустым или абсолютным HTTP- или HTTPS-адресом.")
+    .Validate(
+        options => options.RefreshIntervalMinutes is >= 0 and <= 43200,
+        "PostalReference:RefreshIntervalMinutes должен быть от 0 до 43200.")
+    .Validate(
+        options => options.TimeoutSeconds is >= 1 and <= 300,
+        "PostalReference:TimeoutSeconds должен быть от 1 до 300.")
+    .Validate(
+        options => options.MaxDownloadBytes is >= 1_000_000 and <= 200_000_000,
+        "PostalReference:MaxDownloadBytes должен быть от 1000000 до 200000000.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient(
+    PostalHttpClients.Reference,
+    client => client.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddSingleton<IPostalReferenceImporter, PostalReferenceImporter>();
+builder.Services.AddSingleton<IPostalReferenceService, PostalReferenceService>();
+builder.Services.AddHostedService<PostalReferenceSyncService>();
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>
