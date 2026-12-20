@@ -190,6 +190,39 @@ public sealed class GeocodingServiceTests
     }
 
     [Fact]
+    public async Task ReverseGeocode_keeps_village_type_from_osm_and_does_not_assume_city()
+    {
+        _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(new GeocodingResult
+        {
+            Latitude = 53.6986780,
+            Longitude = 91.6043338,
+            Precision = GeocodePrecision.House,
+            Provider = "nominatim",
+            ProviderPlaceId = "217194677",
+            MatchedAddress =
+                "1, улица Ленина, Селиваниха, Минусинский муниципальный округ, Красноярский край, Россия",
+            AddressText =
+                "662610, Россия, Красноярский край, Минусинский муниципальный округ, " +
+                "с. Селиваниха, улица Ленина, д. 1",
+        });
+        var service = CreateService();
+
+        var result = await service.ReverseGeocodeAsync(53.698707, 91.604330, CancellationToken.None);
+
+        Assert.Equal(
+            "662610, Россия, Красноярский край, м.о. Минусинский, " +
+            "с. Селиваниха, ул. Ленина, д. 1",
+            result.NormalizedAddress);
+        Assert.Equal("с. Селиваниха", result.Components.Locality);
+        Assert.Equal("м.о. Минусинский", result.Components.District);
+        Assert.Equal("Красноярский край", result.Components.Region);
+        Assert.Empty(result.Warnings);
+        Assert.DoesNotContain(
+            result.Warnings,
+            warning => warning.Code == "LOCALITY_TYPE_ASSUMED");
+    }
+
+    [Fact]
     public async Task ReverseGeocode_throws_404_when_provider_returns_null()
     {
         _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(null);

@@ -496,6 +496,42 @@ public sealed class NominatimGeocodingProviderTests
     }
 
     [Fact]
+    public async Task ReverseGeocode_uses_locality_type_from_osm_village_field()
+    {
+        var address = new Dictionary<string, string>
+        {
+            ["house_number"] = "1",
+            ["road"] = "улица Ленина",
+            ["village"] = "Селиваниха",
+            ["county"] = "Минусинский муниципальный округ",
+            ["state"] = "Красноярский край",
+            ["region"] = "Сибирский федеральный округ",
+            ["postcode"] = "662610",
+            ["country"] = "Россия",
+        };
+        var payload = JsonSerializer.Serialize(Place(
+            217194677,
+            "53.6986780",
+            "91.6043338",
+            "building",
+            address,
+            "1, улица Ленина, Селиваниха, Минусинский муниципальный округ, Красноярский край, Россия"));
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(payload));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.ReverseGeocodeAsync(
+            new ReverseGeocodingQuery { Latitude = 53.698707, Longitude = 91.604330 },
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(GeocodePrecision.House, result.Precision);
+        Assert.Equal(
+            "662610, Россия, Красноярский край, Минусинский муниципальный округ, " +
+            "с. Селиваниха, улица Ленина, д. 1",
+            result.AddressText);
+    }
+
+    [Fact]
     public async Task ReverseGeocode_caches_result_by_coordinates()
     {
         var payload = JsonSerializer.Serialize(Place(

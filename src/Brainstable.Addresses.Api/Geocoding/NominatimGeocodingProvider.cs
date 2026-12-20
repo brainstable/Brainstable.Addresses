@@ -464,19 +464,43 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
             }
         }
 
+        void AddLocality()
+        {
+            (string Key, string Prefix)[] candidates =
+            [
+                ("city", "г."),
+                ("town", "г."),
+                ("village", "с."),
+                ("hamlet", "д."),
+                ("isolated_dwelling", "д."),
+                ("locality", "нп."),
+            ];
+
+            foreach (var (key, prefix) in candidates)
+            {
+                var value = GetAddressValue(address, key);
+                if (value is null)
+                {
+                    continue;
+                }
+
+                // Регион и город могут называться одинаково (например, Москва).
+                if (prefix == "г." &&
+                    parts.Any(part => string.Equals(part, value, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
+
+                AddPart($"{prefix} {value}");
+                return;
+            }
+        }
+
         AddPart(GetAddressValue(address, "postcode"));
         AddPart(GetAddressValue(address, "country"));
         AddPart(GetFirstAddressValue(address, "state", "province", "oblast"));
         AddPart(GetFirstAddressValue(address, "city_district", "district", "county", "suburb"));
-        AddPart(GetFirstAddressValue(
-            address,
-            "city",
-            "town",
-            "village",
-            "hamlet",
-            "locality",
-            "municipality",
-            "isolated_dwelling"));
+        AddLocality();
         AddPart(GetFirstAddressValue(address, "road", "pedestrian"));
 
         var houseNumber = GetAddressValue(address, "house_number");
