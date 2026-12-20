@@ -165,3 +165,15 @@ GET {{baseUrl}}/api/v1/postal-codes/status
 
 ### 30. Загрузить или обновить справочник из официального Pindx.zip
 POST {{baseUrl}}/api/v1/postal-codes/refresh
+
+### 31. Обратное геокодирование: ближайший адрес по координатам
+GET {{baseUrl}}/api/v1/addresses/reverse?latitude=55.7579&longitude=37.6110
+
+### 32. Обратное геокодирование с координатами в JSON-теле
+POST {{baseUrl}}/api/v1/addresses/reverse
+Content-Type: application/json
+
+{
+  "latitude": 55.7579,
+  "longitude": 37.6110
+}
