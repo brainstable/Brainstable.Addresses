@@ -764,6 +764,16 @@ test('ставит точки А и Б кликом по карте', async ({ p
   const map = section.locator('.route-map.sweety-container')
   await map.scrollIntoViewIfNeeded()
   await expect(map.locator('.sweety-marker-icon-img')).toHaveCount(2)
+  const readZoom = async (): Promise<string> => {
+    const src = await map.locator('.sweety-tile').first().getAttribute('src')
+    const match = src?.match(/\/(\d+)\/\d+\/\d+\.png/)
+    if (!match) {
+      throw new Error(`Не удалось определить масштаб карты по адресу тайла: ${src ?? 'нет src'}.`)
+    }
+    return match[1]
+  }
+  await expect(map.locator('.sweety-tile').first()).toBeAttached()
+  const zoomBefore = await readZoom()
   const box = await map.boundingBox()
   if (!box) {
     throw new Error('Не удалось определить размеры карты маршрута.')
@@ -777,6 +787,7 @@ test('ставит точки А и Б кликом по карте', async ({ p
   await expect(latitudeA).not.toHaveValue('55.755800')
   await expect(longitudeA).not.toHaveValue('37.617300')
   await expect(latitudeB).toHaveValue('55.758339')
+  expect(await readZoom()).toBe(zoomBefore)
 
   const nextBox = await map.boundingBox()
   if (!nextBox) {
@@ -790,6 +801,7 @@ test('ставит точки А и Б кликом по карте', async ({ p
   await expect(latitudeA).not.toHaveValue('')
   await expect(latitudeB).not.toHaveValue('55.758339')
   await expect(map.locator('.sweety-marker-icon-img')).toHaveCount(2)
+  expect(await readZoom()).toBe(zoomBefore)
 })
 
 test('находит метеостанцию по SYNOP/WMO ID и показывает русское название', async ({ page }) => {

@@ -66,7 +66,7 @@ export function RouteMap({
     const initialCenter = route?.snappedFrom ?? pointA ?? pointB ?? DEFAULT_CENTER
     const map = new Map(container, {
       center: [initialCenter.latitude, initialCenter.longitude],
-      zoom: route ? 13 : 12,
+      zoom: 13,
       minZoom: 3,
       maxZoom: 19,
       zoomControl: true,
@@ -172,20 +172,10 @@ export function RouteMap({
     addPointMarker('А', routePointA, MARKER_A_URL, 200)
     addPointMarker('Б', routePointB, MARKER_B_URL, 100)
 
+    // При постановке и перетаскивании точек масштаб не меняем — остаётся текущим.
+    // Автоматически подгоняем карту только под найденный маршрут.
     if (route) {
       fitRoute(map, route)
-    } else if (routePointA && routePointB) {
-      const bounds = new Bounds()
-      bounds.extend([routePointA.latitude, routePointA.longitude])
-      bounds.extend([routePointB.latitude, routePointB.longitude])
-      map.fitBounds(bounds, {
-        padding: [36, 36],
-        maxZoom: 13,
-        animate: false,
-      })
-    } else if (routePointA ?? routePointB) {
-      const onlyPoint = (routePointA ?? routePointB)!
-      map.setView([onlyPoint.latitude, onlyPoint.longitude], 12, { animate: false })
     }
     map.invalidateSize()
   }, [route, pointA, pointB])
