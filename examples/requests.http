@@ -156,3 +156,12 @@ POST {{baseUrl}}/api/v1/gar/index/refresh
 
 ### 27. Ранее проиндексированный объект без обращения к внешнему API
 GET {{baseUrl}}/api/v1/gar/index/objects/cb983f95-4865-4320-bba0-ab6edc396ba5
+
+### 28. Объекты почтовой связи и территория по индексу Почты России
+GET {{baseUrl}}/api/v1/postal-codes/125009
+
+### 29. Состояние локальной копии справочника Почты России
+GET {{baseUrl}}/api/v1/postal-codes/status
+
+### 30. Загрузить или обновить справочник из официального Pindx.zip
+POST {{baseUrl}}/api/v1/postal-codes/refresh
