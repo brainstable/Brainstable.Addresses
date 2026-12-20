@@ -345,6 +345,111 @@ public sealed class FiasAddressServiceTests
         Assert.Equal("GAR_OBJECT_NOT_FOUND", exception.Code);
     }
 
+    [Fact]
+    public async Task Match_maps_extended_gar_fields_from_official_response()
+    {
+        var successorGuid = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        var client = new StubFiasClient
+        {
+            SearchHandler = _ =>
+            [
+                Item(
+                    57156938,
+                    "cb983f95-4865-4320-bba0-ab6edc396ba5",
+                    10,
+                    "город Москва, улица Тверская, дом 7",
+                    details: new FiasAddressDetails
+                    {
+                        PostalCode = "125009",
+                        IfnsUl = "7710",
+                        IfnsFl = "7711",
+                        IfnsTul = "7712",
+                        IfnsTfl = "7713",
+                        Okato = "45286585000",
+                        Oktmo = "45382000",
+                        CadastralNumber = "77:01:0001005:1026",
+                        ApartBuilding = "1",
+                        RemoveCadastr = "0",
+                        OktmoBudget = "45382001",
+                        IsAdmCapital = "1",
+                        IsMunCapital = "0",
+                    },
+                    hierarchy:
+                    [
+                        Hierarchy(
+                            1410674,
+                            "0ecde158-a58f-43af-9707-aa6dd3484b56",
+                            8,
+                            "улица Тверская",
+                            name: "Тверская",
+                            typeName: "Улица",
+                            typeShortName: "ул.",
+                            kladrCode: "77000000000287700",
+                            hierarchyPlace: 6,
+                            histNames:
+                            [
+                                new FiasHistoricalName
+                                {
+                                    Name = "Тверская",
+                                    ShortType = "ул.",
+                                },
+                            ]),
+                    ],
+                    federalDistrict: new FiasFederalDistrict
+                    {
+                        Id = 1,
+                        FullName = "Центральный федеральный округ",
+                        ShortName = "ЦФО",
+                        CenterId = 1405113,
+                    },
+                    successorRef: new FiasObjectRef
+                    {
+                        ObjectId = 57156999,
+                        ObjectGuid = successorGuid,
+                    },
+                    operationTypeId: 20,
+                    addressType: 1,
+                    hierarchyPlace: 8),
+            ],
+        };
+        var service = CreateService(client);
+
+        var result = await service.MatchAsync(
+            "г. Москва, ул. Тверская, д. 7",
+            includeInactive: false,
+            CancellationToken.None);
+
+        var garObject = Assert.IsType<GarAddressObject>(result.Gar.Object);
+        Assert.Equal(1, garObject.FederalDistrict?.Id);
+        Assert.Equal("Центральный федеральный округ", garObject.FederalDistrict?.FullName);
+        Assert.Equal("ЦФО", garObject.FederalDistrict?.ShortName);
+        Assert.Equal(1405113L, garObject.FederalDistrict?.CenterId);
+        Assert.Equal("7710", garObject.AddressDetails?.IfnsUl);
+        Assert.Equal("7711", garObject.AddressDetails?.IfnsFl);
+        Assert.Equal("7712", garObject.AddressDetails?.IfnsTul);
+        Assert.Equal("7713", garObject.AddressDetails?.IfnsTfl);
+        Assert.Equal("45382001", garObject.AddressDetails?.OktmoBudget);
+        Assert.Equal("1", garObject.AddressDetails?.ApartBuilding);
+        Assert.Equal("0", garObject.AddressDetails?.RemoveCadastr);
+        Assert.Equal("1", garObject.AddressDetails?.IsAdmCapital);
+        Assert.Equal("0", garObject.AddressDetails?.IsMunCapital);
+        Assert.Equal(20, garObject.OperationTypeId);
+        Assert.Equal(1, garObject.AddressType);
+        Assert.Equal(8, garObject.HierarchyPlace);
+        Assert.Equal(57156999, garObject.SuccessorRef?.ObjectId);
+        Assert.Equal(successorGuid, garObject.SuccessorRef?.ObjectGuid);
+
+        var street = garObject.Hierarchy[0];
+        Assert.Equal("Тверская", street.Name);
+        Assert.Equal("Улица", street.TypeName);
+        Assert.Equal("ул.", street.TypeShortName);
+        Assert.Equal("77000000000287700", street.KladrCode);
+        Assert.Equal(6, street.HierarchyPlace);
+        var historicalName = Assert.Single(street.HistNames);
+        Assert.Equal("Тверская", historicalName.Name);
+        Assert.Equal("ул.", historicalName.ShortType);
+    }
+
     private static FiasAddressService CreateService(
         StubFiasClient client,
         Action<FiasOptions>? configureOptions = null)
@@ -373,20 +478,32 @@ public sealed class FiasAddressServiceTests
         bool isActive = true,
         string? postalCode = null,
         string? cadastralNumber = null,
-        FiasHierarchyItem[]? hierarchy = null) => new()
+        FiasHierarchyItem[]? hierarchy = null,
+        FiasAddressDetails? details = null,
+        FiasFederalDistrict? federalDistrict = null,
+        FiasObjectRef? successorRef = null,
+        int? operationTypeId = null,
+        int? addressType = null,
+        int? hierarchyPlace = null) => new()
         {
             ObjectId = objectId,
             ObjectGuid = Guid.Parse(objectGuid),
             ObjectLevelId = level,
             IsActive = isActive,
             FullName = fullName,
-            AddressDetails = postalCode is null && cadastralNumber is null
-                ? null
-                : new FiasAddressDetails
-                {
-                    PostalCode = postalCode,
-                    CadastralNumber = cadastralNumber,
-                },
+            AddressDetails = details ??
+                (postalCode is null && cadastralNumber is null
+                    ? null
+                    : new FiasAddressDetails
+                    {
+                        PostalCode = postalCode,
+                        CadastralNumber = cadastralNumber,
+                    }),
+            FederalDistrict = federalDistrict,
+            SuccessorRef = successorRef,
+            OperationTypeId = operationTypeId,
+            AddressType = addressType,
+            HierarchyPlace = hierarchyPlace,
             Hierarchy = hierarchy?.ToList(),
         };
 
@@ -394,7 +511,13 @@ public sealed class FiasAddressServiceTests
         long objectId,
         string objectGuid,
         int level,
-        string fullName) => new()
+        string fullName,
+        string? name = null,
+        string? typeName = null,
+        string? typeShortName = null,
+        string? kladrCode = null,
+        int? hierarchyPlace = null,
+        FiasHistoricalName[]? histNames = null) => new()
         {
             ObjectId = objectId,
             ObjectGuid = Guid.Parse(objectGuid),
@@ -402,5 +525,11 @@ public sealed class FiasAddressServiceTests
             FullName = fullName,
             FullNameShort = fullName,
             ObjectType = level == 10 ? "house" : "address_object",
+            Name = name,
+            TypeName = typeName,
+            TypeShortName = typeShortName,
+            KladrCode = kladrCode,
+            HierarchyPlace = hierarchyPlace,
+            HistNames = histNames?.ToList(),
         };
 }

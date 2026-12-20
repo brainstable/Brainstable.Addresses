@@ -108,7 +108,12 @@ internal sealed class FiasAddressService : IFiasAddressService
                 "В ГАР не найден объект с указанным GUID.");
         }
 
-        return MapObject(item);
+        return FiasObjectMapper.MapOrNull(item) ??
+               throw new ApiException(
+                   StatusCodes.Status502BadGateway,
+                   "FIAS_PROVIDER_ERROR",
+                   "Ошибка ФИАС",
+                   "API ФИАС вернул объект без GUID.");
     }
 
     private GarMatchResult Match(
@@ -148,7 +153,12 @@ internal sealed class FiasAddressService : IFiasAddressService
             var unitMatch = !hasUnit || TokenMatches(fullName, UnitNumberRegex, expectedUnit!);
 
             evaluated.Add(new EvaluatedCandidate(
-                MapObject(item),
+                FiasObjectMapper.MapOrNull(item) ??
+                throw new ApiException(
+                    StatusCodes.Status502BadGateway,
+                    "FIAS_PROVIDER_ERROR",
+                    "Ошибка ФИАС",
+                    "API ФИАС вернул объект без GUID."),
                 streetMatch,
                 houseMatch,
                 buildingMatch,
@@ -321,55 +331,6 @@ internal sealed class FiasAddressService : IFiasAddressService
         Confidence = null,
         Object = null,
         Candidates = [],
-    };
-
-    private static GarAddressObject MapObject(FiasAddressItem item)
-    {
-        var details = item.AddressDetails;
-        var hierarchy = (item.Hierarchy ?? [])
-            .Where(part => part.ObjectGuid is not null && part.ObjectGuid != Guid.Empty)
-            .Select(part => new GarHierarchyItem
-            {
-                ObjectId = part.ObjectId,
-                ObjectGuid = part.ObjectGuid!.Value,
-                ObjectLevelId = part.ObjectLevelId,
-                Level = MapLevel(part.ObjectLevelId),
-                FullName = part.FullName,
-                FullNameShort = part.FullNameShort,
-                ObjectType = part.ObjectType,
-            })
-            .ToArray();
-
-        return new GarAddressObject
-        {
-            ObjectId = item.ObjectId,
-            ObjectGuid = item.ObjectGuid!.Value,
-            ObjectLevelId = item.ObjectLevelId,
-            Level = MapLevel(item.ObjectLevelId),
-            IsActive = item.IsActive,
-            RegionCode = item.RegionCode,
-            FullName = item.FullName,
-            Path = item.Path,
-            PostalCode = details?.PostalCode,
-            Okato = details?.Okato,
-            Oktmo = details?.Oktmo,
-            KladrCode = details?.KladrCode,
-            CadastralNumber = details?.CadastralNumber,
-            Hierarchy = hierarchy,
-        };
-    }
-
-    private static GarObjectLevel MapLevel(int objectLevelId) => objectLevelId switch
-    {
-        0 => GarObjectLevel.Unknown,
-        1 => GarObjectLevel.Region,
-        6 => GarObjectLevel.Locality,
-        8 => GarObjectLevel.Street,
-        9 => GarObjectLevel.LandPlot,
-        10 => GarObjectLevel.House,
-        11 => GarObjectLevel.Premises,
-        12 => GarObjectLevel.Room,
-        _ => GarObjectLevel.Other,
     };
 
     private static string BuildSearchString(AddressComponents components)

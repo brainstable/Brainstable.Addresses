@@ -40,6 +40,66 @@ public enum GarObjectLevel
     Other,
 }
 
+/// <summary>Федеральный округ объекта ГАР.</summary>
+public sealed record GarFederalDistrict
+{
+    public int? Id { get; init; }
+
+    public string? FullName { get; init; }
+
+    public string? ShortName { get; init; }
+
+    public long? CenterId { get; init; }
+}
+
+/// <summary>Ссылка на другой объект ГАР (например, преемника адреса).</summary>
+public sealed record GarObjectRef
+{
+    public required long ObjectId { get; init; }
+
+    public required Guid ObjectGuid { get; init; }
+}
+
+/// <summary>Историческое название элемента адресной иерархии.</summary>
+public sealed record GarHistoricalName
+{
+    public string? Name { get; init; }
+
+    public string? ShortType { get; init; }
+}
+
+/// <summary>Дополнительные реквизиты адресного объекта из address_details.</summary>
+public sealed record GarAddressDetails
+{
+    public string? PostalCode { get; init; }
+
+    public string? IfnsUl { get; init; }
+
+    public string? IfnsFl { get; init; }
+
+    public string? IfnsTul { get; init; }
+
+    public string? IfnsTfl { get; init; }
+
+    public string? Okato { get; init; }
+
+    public string? Oktmo { get; init; }
+
+    public string? KladrCode { get; init; }
+
+    public string? CadastralNumber { get; init; }
+
+    public string? ApartBuilding { get; init; }
+
+    public string? RemoveCadastr { get; init; }
+
+    public string? OktmoBudget { get; init; }
+
+    public string? IsAdmCapital { get; init; }
+
+    public string? IsMunCapital { get; init; }
+}
+
 /// <summary>Элемент иерархии адресного объекта ГАР.</summary>
 public sealed record GarHierarchyItem
 {
@@ -56,6 +116,20 @@ public sealed record GarHierarchyItem
     public string? FullNameShort { get; init; }
 
     public string? ObjectType { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? TypeName { get; init; }
+
+    public string? TypeShortName { get; init; }
+
+    public string? Number { get; init; }
+
+    public string? KladrCode { get; init; }
+
+    public int? HierarchyPlace { get; init; }
+
+    public IReadOnlyList<GarHistoricalName> HistNames { get; init; } = [];
 }
 
 /// <summary>Адресный объект ГАР с идентификаторами и реквизитами.</summary>
@@ -86,6 +160,18 @@ public sealed record GarAddressObject
     public string? KladrCode { get; init; }
 
     public string? CadastralNumber { get; init; }
+
+    public int? AddressType { get; init; }
+
+    public int? OperationTypeId { get; init; }
+
+    public int? HierarchyPlace { get; init; }
+
+    public GarFederalDistrict? FederalDistrict { get; init; }
+
+    public GarObjectRef? SuccessorRef { get; init; }
+
+    public GarAddressDetails? AddressDetails { get; init; }
 
     public IReadOnlyList<GarHierarchyItem> Hierarchy { get; init; } = [];
 }
