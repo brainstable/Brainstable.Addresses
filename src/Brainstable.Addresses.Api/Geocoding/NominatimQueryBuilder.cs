@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Brainstable.Addresses.Contracts;
+using Brainstable.Addresses.Normalization;
 
 namespace Brainstable.Addresses.Geocoding;
 
@@ -10,54 +11,71 @@ namespace Brainstable.Addresses.Geocoding;
 /// </summary>
 internal static class NominatimQueryBuilder
 {
-    private static readonly Dictionary<string, string> StreetTypes = new(StringComparer.Ordinal)
-    {
-        ["ул."] = "улица",
-        ["пр-кт"] = "проспект",
-        ["пер."] = "переулок",
-        ["пр-д"] = "проезд",
-        ["ш."] = "шоссе",
-        ["наб."] = "набережная",
-        ["б-р"] = "бульвар",
-        ["пл."] = "площадь",
-        ["мкр."] = "микрорайон",
-        ["ал."] = "аллея",
-        ["туп."] = "тупик",
-        ["кв-л"] = "квартал",
-        ["линия"] = "линия",
-        ["тракт"] = "тракт",
-        ["тер."] = "территория",
-        ["спуск"] = "спуск",
-        ["подъём"] = "подъём",
-        ["взвоз"] = "взвоз",
-    };
+    private static readonly Dictionary<string, string> StreetTypes = BuildStreetTypes();
 
     private static readonly HashSet<string> PrefixStreetTypes = new(StringComparer.Ordinal)
     {
         "мкр.",
         "тер.",
+        "км",
+        "берег",
+        "вал",
+        "зона",
+        "остров",
+        "парк",
+        "сад",
+        "сквер",
+        "усадьба",
     };
 
-    private static readonly string[] LocalityPrefixes =
-    [
-        "ст-ца", "платф.", "разъезд", "город", "посёлок", "поселок", "деревня", "станица",
-        "станция", "платформа", "хутор", "аул", "пгт", "рп", "г.", "гор.", "пос.", "дер.",
-        "д.", "с.", "х.", "ст.",
-    ];
+    private static readonly string[] LocalityPrefixes = BuildLocalityPrefixes();
 
-    private static readonly string[] HousePrefixes = ["влд.", "уч.", "зд.", "гар.", "д."];
+    private static readonly string[] HousePrefixes = BuildHousePrefixes();
 
     private static readonly Regex StreetTypePrefixRegex = new(
-        @"^(?:улица|ул\.?|проспект|просп\.?|пр-кт|пр-т|переулок|пер\.?|проезд|пр-д|шоссе|ш\.?|" +
-        @"набережная|наб\.?|бульвар|б-р|площадь|пл\.?|микрорайон|мкр\.?|мкр-н|аллея|ал\.?|" +
-        @"тупик|туп\.?|квартал|кв-л|линия|тракт|территория|тер\.?|спуск|подъём|подъем|взвоз)\s+",
+        $@"^(?:{BuildStreetTypeAlternation()})\.?\s+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static readonly Regex StreetTypeSuffixRegex = new(
-        @"\s+(?:улица|ул\.?|проспект|просп\.?|пр-кт|пр-т|переулок|пер\.?|проезд|пр-д|шоссе|ш\.?|" +
-        @"набережная|наб\.?|бульвар|б-р|площадь|пл\.?|микрорайон|мкр\.?|мкр-н|аллея|ал\.?|" +
-        @"тупик|туп\.?|квартал|кв-л|линия|тракт|территория|тер\.?|спуск|подъём|подъем|взвоз)\.?$",
+        $@"\s+(?:{BuildStreetTypeAlternation()})\.?$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static Dictionary<string, string> BuildStreetTypes() =>
+        RussianAddressVocabulary.MarkerDefinitions
+            .Where(definition => definition.Kind == AddressPartKind.Street)
+            .GroupBy(definition => definition.CanonicalType, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.First().Aliases[0],
+                StringComparer.Ordinal);
+
+    private static string[] BuildLocalityPrefixes() =>
+        RussianAddressVocabulary.MarkerDefinitions
+            .Where(definition => definition.Kind == AddressPartKind.Locality)
+            .SelectMany(definition => definition.Aliases.Append(definition.CanonicalType))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(value => value.Length)
+            .ToArray();
+
+    private static string[] BuildHousePrefixes() =>
+        RussianAddressVocabulary.MarkerDefinitions
+            .Where(definition => definition.Kind == AddressPartKind.House)
+            .Select(definition => definition.CanonicalType)
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(value => value.Length)
+            .ToArray();
+
+    private static string BuildStreetTypeAlternation() =>
+        string.Join(
+            '|',
+            RussianAddressVocabulary.MarkerDefinitions
+                .Where(definition => definition.Kind == AddressPartKind.Street)
+                .SelectMany(definition => definition.Aliases.Append(definition.CanonicalType))
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(value => value.Length)
+                .ThenBy(value => value, StringComparer.Ordinal)
+                .Select(value => Regex.Escape(value).Replace(@"\ ", @"\s+", StringComparison.Ordinal)));
 
     public static string Build(AddressComponents components, bool includeHouse)
     {

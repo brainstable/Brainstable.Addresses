@@ -73,6 +73,9 @@ public sealed class AddressNormalizerTests
     [InlineData(
         "460051, г. Оренбург, просп. Гагарина, д. 27/1",
         "460051, Россия, г. Оренбург, пр-кт Гагарина, д. 27/1")]
+    [InlineData(
+        "460051, г. Оренбург, Гагарина пр., д. 27/1",
+        "460051, Россия, г. Оренбург, пр-кт Гагарина, д. 27/1")]
     public void Normalize_returns_expected_canonical_address(string input, string expected)
     {
         var result = _normalizer.Normalize(input);
@@ -296,4 +299,127 @@ public sealed class AddressNormalizerTests
         Assert.Equal(400, exception.StatusCode);
         Assert.Equal("INVALID_ADDRESS", exception.Code);
     }
+
+    public static IEnumerable<object[]> StreetTypeAliases() => AliasCases(AddressPartKind.Street);
+
+    public static IEnumerable<object[]> DistrictTypeAliases() => AliasCases(AddressPartKind.District);
+
+    public static IEnumerable<object[]> LocalityTypeAliases() => AliasCases(AddressPartKind.Locality);
+
+    public static IEnumerable<object[]> RegionTypeAliases() => AliasCases(AddressPartKind.Region);
+
+    public static IEnumerable<object[]> HouseTypeAliases() => AliasCases(AddressPartKind.House);
+
+    public static IEnumerable<object[]> BuildingTypeAliases() => AliasCases(AddressPartKind.Building);
+
+    public static IEnumerable<object[]> ApartmentTypeAliases() => AliasCases(AddressPartKind.Apartment);
+
+    [Theory]
+    [MemberData(nameof(StreetTypeAliases))]
+    public void Normalize_recognizes_every_supported_street_type_alias(string alias, string canonicalType)
+    {
+        var result = _normalizer.Normalize($"г. Москва, {alias} Тестовая, д. 1");
+
+        Assert.Equal($"Россия, г. Москва, {canonicalType} Тестовая, д. 1", result.NormalizedAddress);
+        Assert.Equal($"{canonicalType} Тестовая", result.Components.Street);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Code == "STREET_TYPE_ASSUMED");
+    }
+
+    [Theory]
+    [MemberData(nameof(DistrictTypeAliases))]
+    public void Normalize_recognizes_every_supported_district_type_alias(string alias, string canonicalType)
+    {
+        var expectedDistrict = canonicalType == "р-н"
+            ? "Тестовый р-н"
+            : $"{canonicalType} Тестовый";
+        var result = _normalizer.Normalize(
+            $"г. Москва, {alias} Тестовый, ул. Тверская, д. 1");
+
+        Assert.Equal(expectedDistrict, result.Components.District);
+        Assert.Equal(
+            $"Россия, {expectedDistrict}, г. Москва, ул. Тверская, д. 1",
+            result.NormalizedAddress);
+    }
+
+    [Theory]
+    [MemberData(nameof(LocalityTypeAliases))]
+    public void Normalize_recognizes_every_supported_locality_type_alias(string alias, string canonicalType)
+    {
+        var result = _normalizer.Normalize($"{alias} Тестовое, ул. Тверская, д. 1");
+
+        Assert.Equal($"{canonicalType} Тестовое", result.Components.Locality);
+        Assert.Equal(
+            $"Россия, {canonicalType} Тестовое, ул. Тверская, д. 1",
+            result.NormalizedAddress);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Code == "LOCALITY_TYPE_ASSUMED");
+    }
+
+    [Theory]
+    [MemberData(nameof(RegionTypeAliases))]
+    public void Normalize_recognizes_every_supported_region_type_alias(string alias, string canonicalType)
+    {
+        var expectedRegion = canonicalType switch
+        {
+            "обл." => "Тестовая обл.",
+            "край" => "Тестовая край",
+            "Республика" => "Республика Тестовая",
+            "автономный округ" => "Тестовая автономный округ",
+            "автономная обл." => "Тестовая автономная обл.",
+            _ => $"{canonicalType} Тестовая",
+        };
+        var result = _normalizer.Normalize($"{alias} Тестовая");
+
+        Assert.Equal(expectedRegion, result.Components.Region);
+        Assert.Equal($"Россия, {expectedRegion}", result.NormalizedAddress);
+    }
+
+    [Theory]
+    [MemberData(nameof(HouseTypeAliases))]
+    public void Normalize_recognizes_every_supported_house_type_alias(string alias, string canonicalType)
+    {
+        var result = _normalizer.Normalize($"г. Москва, ул. Тверская, {alias} 7");
+
+        Assert.Equal($"{canonicalType} 7", result.Components.House);
+        Assert.Equal(
+            $"Россия, г. Москва, ул. Тверская, {canonicalType} 7",
+            result.NormalizedAddress);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Code == "HOUSE_TYPE_ASSUMED");
+    }
+
+    [Theory]
+    [MemberData(nameof(BuildingTypeAliases))]
+    public void Normalize_recognizes_every_supported_building_type_alias(string alias, string canonicalType)
+    {
+        var result = _normalizer.Normalize(
+            $"г. Москва, ул. Тверская, д. 7, {alias} 1");
+
+        Assert.Equal($"{canonicalType} 1", result.Components.Building);
+        Assert.Equal(
+            $"Россия, г. Москва, ул. Тверская, д. 7, {canonicalType} 1",
+            result.NormalizedAddress);
+    }
+
+    [Theory]
+    [MemberData(nameof(ApartmentTypeAliases))]
+    public void Normalize_recognizes_every_supported_apartment_type_alias(string alias, string canonicalType)
+    {
+        var result = _normalizer.Normalize(
+            $"г. Москва, ул. Тверская, д. 7, {alias} 5");
+
+        Assert.Equal($"{canonicalType} 5", result.Components.Apartment);
+        Assert.Equal(
+            $"Россия, г. Москва, ул. Тверская, д. 7, {canonicalType} 5",
+            result.NormalizedAddress);
+    }
+
+    private static IEnumerable<object[]> AliasCases(AddressPartKind kind) =>
+        RussianAddressVocabulary.MarkerDefinitions
+            .Where(definition => definition.Kind == kind)
+            .SelectMany(
+                definition => definition.Aliases,
+                (definition, alias) => new object[]
+                {
+                    RussianAddressVocabulary.NormalizeAlias(alias),
+                    definition.CanonicalType,
+                });
 }

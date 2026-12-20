@@ -280,8 +280,11 @@ public sealed class AddressNormalizer : IAddressNormalizer
         return $"{name} автономный округ";
     }
 
-    private static string FormatDistrict(AddressPart part) =>
-        $"{TextNormalizer.FixNameCasing(part.Value)} р-н";
+    private static string FormatDistrict(AddressPart part)
+    {
+        var name = TextNormalizer.FixNameCasing(part.Value);
+        return part.Type == "р-н" ? $"{name} р-н" : $"{part.Type} {name}";
+    }
 
     private static string FormatLocality(AddressPart part)
     {

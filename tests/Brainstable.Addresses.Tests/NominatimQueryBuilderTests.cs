@@ -1,5 +1,6 @@
 using Brainstable.Addresses.Contracts;
 using Brainstable.Addresses.Geocoding;
+using Brainstable.Addresses.Normalization;
 
 namespace Brainstable.Addresses.Tests;
 
@@ -165,5 +166,59 @@ public sealed class NominatimQueryBuilderTests
         bool expected)
     {
         Assert.Equal(expected, NominatimQueryBuilder.StreetMatches(actualStreet, expectedStreet));
+    }
+
+    public static IEnumerable<object[]> StreetTypeCases() =>
+        RussianAddressVocabulary.MarkerDefinitions
+            .Where(definition => definition.Kind == AddressPartKind.Street)
+            .GroupBy(definition => definition.CanonicalType, StringComparer.Ordinal)
+            .Select(group => new object[] { group.Key, group.First().Aliases[0] });
+
+    [Theory]
+    [MemberData(nameof(StreetTypeCases))]
+    public void Build_expands_every_supported_street_type(string canonicalType, string fullType)
+    {
+        var components = new AddressComponents
+        {
+            Street = $"{canonicalType} Тестовая",
+            House = "д. 1",
+            Locality = "г. Москва",
+            Country = "Россия",
+        };
+
+        var query = NominatimQueryBuilder.Build(components, includeHouse: true);
+
+        Assert.True(
+            query == $"Тестовая {fullType}, 1, Москва, Россия" ||
+            query == $"{fullType} Тестовая, 1, Москва, Россия",
+            $"Неожиданный запрос Nominatim для типа «{canonicalType}»: {query}");
+    }
+
+    [Theory]
+    [InlineData("двлд. 7", "7")]
+    [InlineData("з/у 5", "5")]
+    [InlineData("м/м 12", "12")]
+    [InlineData("ОНС 3", "3")]
+    public void ExtractExpectedHouseNumber_strips_new_house_type_prefixes(
+        string house,
+        string expected)
+    {
+        Assert.Equal(expected, NominatimQueryBuilder.ExtractExpectedHouseNumber(house));
+    }
+
+    [Theory]
+    [InlineData("пос. Заречный", "Заречный")]
+    [InlineData("ст-ца Тестовая", "Тестовая")]
+    [InlineData("м-ко Тестовая", "Тестовая")]
+    [InlineData("п. ж/д ст. Тестовая", "Тестовая")]
+    public void Build_strips_supported_locality_type_prefixes(string locality, string expectedName)
+    {
+        var components = new AddressComponents
+        {
+            Locality = locality,
+            Country = "Россия",
+        };
+
+        Assert.Equal($"{expectedName}, Россия", NominatimQueryBuilder.Build(components, includeHouse: false));
     }
 }
