@@ -4,12 +4,14 @@ import type { Coordinates, GeocodePrecision } from '../api/types'
 import { formatCoordinates } from '../utils/labels'
 
 interface AddressMapProps {
-  coordinates: Coordinates
+  coordinates: Coordinates | null
   label: string
   precision: GeocodePrecision
   zoom?: number
   ariaLabel?: string
   onPick?: (coordinates: Coordinates) => void
+  /** Не менять масштаб при обновлении точки: клик и перетаскивание только двигают маркер. */
+  preserveZoomOnChange?: boolean
 }
 
 const TILE_URL =
@@ -53,17 +55,22 @@ export function AddressMap({
   zoom,
   ariaLabel,
   onPick,
+  preserveZoomOnChange = false,
 }: AddressMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const markerRef = useRef<Marker | null>(null)
   const onPickRef = useRef(onPick)
+  const pickedOnMapRef = useRef(false)
   const pickable = Boolean(onPick)
-  const initialCenterRef = useRef<[number, number]>([
-    coordinates.latitude,
-    coordinates.longitude,
-  ])
-  const initialZoomRef = useRef(ZOOM_BY_PRECISION[precision])
+  const latitude = coordinates?.latitude
+  const longitude = coordinates?.longitude
+  const initialCenterRef = useRef<[number, number]>(
+    coordinates
+      ? [coordinates.latitude, coordinates.longitude]
+      : [55.7583389, 37.6110096],
+  )
+  const initialZoomRef = useRef(zoom ?? ZOOM_BY_PRECISION[precision])
 
   useEffect(() => {
     onPickRef.current = onPick
@@ -98,6 +105,7 @@ export function AddressMap({
         return
       }
 
+      pickedOnMapRef.current = true
       pick({
         latitude: normalizeCoordinate(event.latlng.lat),
         longitude: normalizeCoordinate(event.latlng.lng),
@@ -120,11 +128,25 @@ export function AddressMap({
       return
     }
 
-    const position: [number, number] = [coordinates.latitude, coordinates.longitude]
     const zoomLevel = zoom ?? ZOOM_BY_PRECISION[precision]
 
     markerRef.current?.remove()
-    map.setView(position, zoomLevel, { animate: false })
+    markerRef.current = null
+    if (latitude === undefined || longitude === undefined) {
+      map.invalidateSize()
+      return
+    }
+
+    const position: [number, number] = [latitude, longitude]
+    const pickedOnMap = pickedOnMapRef.current
+    pickedOnMapRef.current = false
+    if (preserveZoomOnChange) {
+      if (!pickedOnMap) {
+        map.setView(position, map.getZoom(), { animate: false })
+      }
+    } else {
+      map.setView(position, zoomLevel, { animate: false })
+    }
 
     const icon = new Icon({
       iconUrl: PIN_ICON_URL,
@@ -144,6 +166,7 @@ export function AddressMap({
       marker.on('dragend', (event) => {
         const pick = onPickRef.current
         if (pick) {
+          pickedOnMapRef.current = true
           pick({
             latitude: normalizeCoordinate(event.latlng.lat),
             longitude: normalizeCoordinate(event.latlng.lng),
@@ -158,7 +181,7 @@ export function AddressMap({
     popupLabel.className = 'map-popup__label'
     popupLabel.textContent = 'Координаты'
     const popupValue = document.createElement('strong')
-    popupValue.textContent = formatCoordinates(coordinates.latitude, coordinates.longitude)
+    popupValue.textContent = formatCoordinates(latitude, longitude)
     popup.append(popupLabel, popupValue)
 
     marker.bindPopup(popup, {
@@ -169,7 +192,15 @@ export function AddressMap({
     marker.openPopup()
     markerRef.current = marker
     map.invalidateSize()
-  }, [coordinates.latitude, coordinates.longitude, label, precision, zoom, pickable])
+  }, [
+    latitude,
+    longitude,
+    label,
+    precision,
+    zoom,
+    pickable,
+    preserveZoomOnChange,
+  ])
 
   return (
     <div

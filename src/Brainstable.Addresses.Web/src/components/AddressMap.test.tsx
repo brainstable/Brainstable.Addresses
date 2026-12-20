@@ -71,4 +71,18 @@ describe('AddressMap на Sweety', () => {
     })
     expect(container.querySelectorAll('.sweety-marker')).toHaveLength(1)
   })
+
+  it('убирает маркер, когда координаты сброшены', async () => {
+    const coordinates = { latitude: 55.7583389, longitude: 37.6110096 }
+    const { container, rerender } = render(
+      <AddressMap coordinates={coordinates} label="Точка" precision="unknown" />,
+    )
+
+    await waitFor(() => expect(container.querySelector('.sweety-marker')).not.toBeNull())
+
+    rerender(<AddressMap coordinates={null} label="Точка не выбрана" precision="unknown" />)
+
+    await waitFor(() => expect(container.querySelector('.sweety-marker')).toBeNull())
+    expect(container.querySelector('.address-map.sweety-container')).not.toBeNull()
+  })
 })

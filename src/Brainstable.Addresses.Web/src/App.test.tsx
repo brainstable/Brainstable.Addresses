@@ -18,7 +18,7 @@ import {
 
 vi.mock('./components/AddressMap', () => ({
   AddressMap: (props: {
-    coordinates: { latitude: number; longitude: number }
+    coordinates: { latitude: number; longitude: number } | null
     label: string
     precision: string
     zoom?: number
@@ -29,8 +29,8 @@ vi.mock('./components/AddressMap', () => ({
       return (
         <div
           data-testid="reverse-map"
-          data-latitude={props.coordinates.latitude}
-          data-longitude={props.coordinates.longitude}
+          data-latitude={props.coordinates?.latitude ?? ''}
+          data-longitude={props.coordinates?.longitude ?? ''}
           data-zoom={props.zoom}
           role="region"
           aria-label={props.ariaLabel}
@@ -51,8 +51,8 @@ vi.mock('./components/AddressMap', () => ({
     return (
       <div
         data-testid="address-map"
-        data-latitude={props.coordinates.latitude}
-        data-longitude={props.coordinates.longitude}
+        data-latitude={props.coordinates?.latitude ?? ''}
+        data-longitude={props.coordinates?.longitude ?? ''}
         data-precision={props.precision}
       >
         {props.label}
@@ -1078,6 +1078,37 @@ describe('App', () => {
     ).toBe(false)
   })
 
+  it('сбрасывает точку обратного геокодирования', async () => {
+    mockApi({
+      reverse: () => createMockResponse(200, reverseFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const section = screen.getByRole('region', { name: 'Координаты → ближайший адрес' })
+    await user.click(screen.getByRole('button', { name: 'Выбрать точку на карте' }))
+    expect(
+      await screen.findByRole('heading', {
+        name: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Широта')).toHaveValue('59.935872')
+    expect(screen.getByTestId('reverse-map')).toHaveAttribute('data-latitude', '59.935872')
+
+    await user.click(within(section).getByRole('button', { name: 'Сбросить' }))
+
+    expect(screen.getByLabelText('Широта')).toHaveValue('')
+    expect(screen.getByLabelText('Долгота')).toHaveValue('')
+    expect(screen.getByTestId('reverse-map')).toHaveAttribute('data-latitude', '')
+    expect(
+      screen.queryByRole('heading', {
+        name: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+      }),
+    ).not.toBeInTheDocument()
+    expect(section).toHaveTextContent('Точка не выбрана.')
+  })
+
   it('строит маршрут по координатам и показывает расстояние, время и карту', async () => {
     const fetchMock = mockApi({
       route: () => createMockResponse(200, routeFixture),
@@ -1138,7 +1169,11 @@ describe('App', () => {
     ).toBeInTheDocument()
     expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '3')
 
-    await user.click(screen.getByRole('button', { name: 'Сбросить' }))
+    await user.click(
+      within(screen.getByRole('region', { name: 'Маршрут по дорогам' })).getByRole('button', {
+        name: 'Сбросить',
+      }),
+    )
 
     expect(screen.getByLabelText('Широта точки А')).toHaveValue('')
     expect(screen.getByLabelText('Долгота точки А')).toHaveValue('')

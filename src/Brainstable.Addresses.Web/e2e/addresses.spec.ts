@@ -701,6 +701,16 @@ test('обратное геокодирование запускается по 
   const map = section.locator('.reverse-map-frame .address-map')
   await expect(map).toBeVisible()
   await map.scrollIntoViewIfNeeded()
+  await expect(map.locator('.sweety-tile').first()).toBeAttached()
+  const readZoom = async (): Promise<string> => {
+    const src = await map.locator('.sweety-tile').first().getAttribute('src')
+    const match = src?.match(/\/(\d+)\/\d+\/\d+\.png/)
+    if (!match) {
+      throw new Error(`Не удалось определить масштаб карты по адресу тайла: ${src ?? 'нет src'}.`)
+    }
+    return match[1]
+  }
+  const zoomBefore = await readZoom()
   const box = await map.boundingBox()
   if (!box) {
     throw new Error('Не удалось определить размеры карты обратного геокодирования.')
@@ -712,6 +722,14 @@ test('обратное геокодирование запускается по 
   await expect(section.locator('.reverse-result')).toContainText('435678')
   await expect(section.locator('.reverse-result')).toContainText('Центральный университет')
   await expect(section.getByLabel('Широта', { exact: true })).not.toHaveValue('55.758339')
+  expect(await readZoom()).toBe(zoomBefore)
+
+  await section.getByRole('button', { name: 'Сбросить', exact: true }).click()
+  await expect(section.getByLabel('Широта', { exact: true })).toHaveValue('')
+  await expect(section.getByLabel('Долгота', { exact: true })).toHaveValue('')
+  await expect(map.locator('.sweety-marker')).toHaveCount(0)
+  await expect(section.locator('.reverse-result')).toHaveCount(0)
+  expect(await readZoom()).toBe(zoomBefore)
 })
 
 test('строит маршрут по дорогам между точками А и Б и показывает линию OSRM на карте', async ({ page }) => {

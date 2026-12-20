@@ -23,7 +23,7 @@ const INITIAL_COORDINATES: Coordinates = {
 export function ReverseGeocodeSection() {
   const [latitude, setLatitude] = useState(formatCoordinate(INITIAL_COORDINATES.latitude))
   const [longitude, setLongitude] = useState(formatCoordinate(INITIAL_COORDINATES.longitude))
-  const [picked, setPicked] = useState<Coordinates>(INITIAL_COORDINATES)
+  const [picked, setPicked] = useState<Coordinates | null>(INITIAL_COORDINATES)
   const [result, setResult] = useState<ReverseGeocodeResponse | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -120,7 +120,21 @@ export function ReverseGeocodeSection() {
     }
   }
 
-  const currentMapLabel = `Выбранная точка: ${formatCoordinates(picked.latitude, picked.longitude)}`
+  function handleReset() {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setLatitude('')
+    setLongitude('')
+    setPicked(null)
+    setResult(null)
+    setError(null)
+    setValidationError(null)
+    setLoading(false)
+  }
+
+  const currentMapLabel = picked
+    ? `Выбранная точка: ${formatCoordinates(picked.latitude, picked.longitude)}`
+    : 'Точка не выбрана'
 
   return (
     <section className="reverse-section" aria-labelledby="reverse-heading">
@@ -146,12 +160,21 @@ export function ReverseGeocodeSection() {
                 zoom={16}
                 ariaLabel="Карта для выбора точки обратного геокодирования"
                 onPick={handlePick}
+                preserveZoomOnChange
               />
             </div>
             <p className="reverse-map-caption">
-              Кликните по карте или перетащите маркер — запрос выполнится автоматически.
+              Кликните по карте или перетащите маркер — запрос выполнится автоматически;
+              масштаб при постановке точки не меняется.
               <br />
-              Выбранная точка: <span>{formatCoordinates(picked.latitude, picked.longitude)}</span>
+              {picked ? (
+                <>
+                  Выбранная точка:{' '}
+                  <span>{formatCoordinates(picked.latitude, picked.longitude)}</span>
+                </>
+              ) : (
+                'Точка не выбрана.'
+              )}
             </p>
           </div>
 
@@ -217,6 +240,13 @@ export function ReverseGeocodeSection() {
                     <Search size={16} aria-hidden="true" />
                   )}
                   <span>{loading ? 'Ищем адрес…' : 'Найти адрес по координатам'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary tool-button"
+                  onClick={handleReset}
+                >
+                  Сбросить
                 </button>
               </div>
             </form>
