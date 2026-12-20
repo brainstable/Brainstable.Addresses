@@ -62,9 +62,23 @@ vi.mock('./components/AddressMap', () => ({
 }))
 
 vi.mock('./components/RouteMap', () => ({
-  RouteMap: (props: { route: { geometry: unknown[]; distanceMeters: number } }) => (
-    <div data-testid="route-map" data-points={props.route.geometry.length}>
-      Маршрут {props.route.distanceMeters}
+  RouteMap: (props: {
+    route?: { geometry: unknown[]; distanceMeters: number } | null
+    pointA?: { latitude: number; longitude: number } | null
+    pointB?: { latitude: number; longitude: number } | null
+  }) => (
+    <div
+      data-testid="route-map"
+      data-route={props.route ? 'true' : 'false'}
+      data-points={props.route?.geometry.length ?? 0}
+      data-point-a={
+        props.pointA ? `${props.pointA.latitude},${props.pointA.longitude}` : ''
+      }
+      data-point-b={
+        props.pointB ? `${props.pointB.latitude},${props.pointB.longitude}` : ''
+      }
+    >
+      {props.route && <>Маршрут {props.route.distanceMeters}</>}
     </div>
   ),
 }))
@@ -1056,19 +1070,29 @@ describe('App', () => {
     await waitForApiOnline()
 
     expect(
-      screen.getByRole('heading', { name: 'Маршрут между точками' }),
+      screen.getByRole('heading', { name: 'Маршрут по дорогам' }),
     ).toBeInTheDocument()
-    expect(screen.getByLabelText('Широта старта')).toHaveValue('55.755800')
-    expect(screen.getByLabelText('Долгота старта')).toHaveValue('37.617300')
-    expect(screen.getByLabelText('Широта финиша')).toHaveValue('55.758339')
-    expect(screen.getByLabelText('Долгота финиша')).toHaveValue('37.611010')
-    expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Широта точки А')).toHaveValue('55.755800')
+    expect(screen.getByLabelText('Долгота точки А')).toHaveValue('37.617300')
+    expect(screen.getByLabelText('Широта точки Б')).toHaveValue('55.758339')
+    expect(screen.getByLabelText('Долгота точки Б')).toHaveValue('37.611010')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-route', 'false')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '0')
+    expect(screen.getByTestId('route-map')).toHaveAttribute(
+      'data-point-a',
+      '55.7558,37.6173',
+    )
+    expect(screen.getByTestId('route-map')).toHaveAttribute(
+      'data-point-b',
+      '55.758339,37.61101',
+    )
 
     await user.click(screen.getByRole('button', { name: 'Построить маршрут' }))
 
     expect(
       await screen.findByRole('heading', { name: '1,78 км · 5 мин' }),
     ).toBeInTheDocument()
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-route', 'true')
     expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '3')
     expect(screen.getByText('OSRM · автомобиль')).toBeInTheDocument()
     expect(screen.getByText('Шаги маршрута (2)')).toBeInTheDocument()
@@ -1083,24 +1107,54 @@ describe('App', () => {
     ).toHaveLength(1)
   })
 
+  it('сбрасывает точки А и Б и найденный маршрут', async () => {
+    mockApi({
+      route: () => createMockResponse(200, routeFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.click(screen.getByRole('button', { name: 'Построить маршрут' }))
+    expect(
+      await screen.findByRole('heading', { name: '1,78 км · 5 мин' }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '3')
+
+    await user.click(screen.getByRole('button', { name: 'Сбросить' }))
+
+    expect(screen.getByLabelText('Широта точки А')).toHaveValue('')
+    expect(screen.getByLabelText('Долгота точки А')).toHaveValue('')
+    expect(screen.getByLabelText('Широта точки Б')).toHaveValue('')
+    expect(screen.getByLabelText('Долгота точки Б')).toHaveValue('')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-route', 'false')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '0')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-point-a', '')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-point-b', '')
+    expect(
+      screen.queryByRole('heading', { name: '1,78 км · 5 мин' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('проверяет координаты маршрута до запроса', async () => {
     const fetchMock = mockApi()
     const user = userEvent.setup()
     render(<App />)
     await waitForApiOnline()
 
-    const fromLatitude = screen.getByLabelText('Широта старта')
+    const fromLatitude = screen.getByLabelText('Широта точки А')
     await user.clear(fromLatitude)
     await user.type(fromLatitude, '91')
     await user.click(screen.getByRole('button', { name: 'Построить маршрут' }))
 
     expect(
-      await screen.findByText('Широта старта должна быть числом от −90 до 90.'),
+      await screen.findByText('Широта точки А должна быть числом от −90 до 90.'),
     ).toBeInTheDocument()
     expect(
       fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/routes')),
     ).toBe(false)
-    expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-point-a', '')
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-point-b', '55.758339,37.61101')
   })
 
   it('находит метеостанцию по WMO ID и показывает русское и исходное названия', async () => {

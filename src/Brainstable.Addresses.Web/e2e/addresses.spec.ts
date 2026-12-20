@@ -714,17 +714,19 @@ test('обратное геокодирование запускается по 
   await expect(section.getByLabel('Широта', { exact: true })).not.toHaveValue('55.758339')
 })
 
-test('строит маршрут между точками и показывает линию OSRM на карте', async ({ page }) => {
+test('строит маршрут по дорогам между точками А и Б и показывает линию OSRM на карте', async ({ page }) => {
   const calls = await mockBackend(page)
   await page.goto('/')
 
-  const section = page.getByRole('region', { name: 'Маршрут между точками' })
+  const section = page.getByRole('region', { name: 'Маршрут по дорогам' })
   await expect(section).toBeVisible()
-  await expect(section.getByLabel('Широта старта', { exact: true })).toHaveValue('55.755800')
-  await expect(section.getByLabel('Долгота старта', { exact: true })).toHaveValue('37.617300')
-  await expect(section.getByLabel('Широта финиша', { exact: true })).toHaveValue('55.758339')
-  await expect(section.getByLabel('Долгота финиша', { exact: true })).toHaveValue('37.611010')
-  await expect(section.locator('.route-map-placeholder')).toBeVisible()
+  await expect(section.getByLabel('Широта точки А', { exact: true })).toHaveValue('55.755800')
+  await expect(section.getByLabel('Долгота точки А', { exact: true })).toHaveValue('37.617300')
+  await expect(section.getByLabel('Широта точки Б', { exact: true })).toHaveValue('55.758339')
+  await expect(section.getByLabel('Долгота точки Б', { exact: true })).toHaveValue('37.611010')
+  await expect(section.locator('.route-map.sweety-container')).toBeVisible()
+  await expect(section.locator('.route-map .sweety-marker')).toHaveCount(2)
+  await expect(section.locator('.route-map .route-line')).toHaveCount(0)
 
   await section.getByRole('button', { name: 'Построить маршрут', exact: true }).click()
 
@@ -737,6 +739,12 @@ test('строит маршрут между точками и показыва�
   await expect(section.locator('.route-map .route-line')).toHaveCount(1)
   await expect(section.locator('.route-map .sweety-marker')).toHaveCount(2)
   await expect(section.locator('.route-map .route-line')).toHaveAttribute('d', /M/)
+
+  await section.getByRole('button', { name: 'Сбросить', exact: true }).click()
+  await expect(section.getByLabel('Широта точки А', { exact: true })).toHaveValue('')
+  await expect(section.getByLabel('Долгота точки Б', { exact: true })).toHaveValue('')
+  await expect(section.locator('.route-map .sweety-marker')).toHaveCount(0)
+  await expect(section.locator('.route-map .route-line')).toHaveCount(0)
 
   expect(calls.routeRequests).toEqual([
     {

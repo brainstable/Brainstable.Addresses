@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Route as RouteIcon } from 'lucide-react'
 import { ApiError, apiClient, isAbortError } from '../api/client'
-import type { RouteResponse, RouteStep } from '../api/types'
+import type { Coordinates, RouteResponse, RouteStep } from '../api/types'
 import { formatCoordinates } from '../utils/labels'
 import { ErrorPanel } from './ErrorPanel'
 import { RouteMap } from './RouteMap'
@@ -99,16 +99,16 @@ export function RouteSection() {
     const toLon = parseCoordinate(toLongitude)
     const errors: string[] = []
     if (fromLat === null || fromLat < -90 || fromLat > 90) {
-      errors.push('Широта старта должна быть числом от −90 до 90.')
+      errors.push('Широта точки А должна быть числом от −90 до 90.')
     }
     if (fromLon === null || fromLon < -180 || fromLon > 180) {
-      errors.push('Долгота старта должна быть числом от −180 до 180.')
+      errors.push('Долгота точки А должна быть числом от −180 до 180.')
     }
     if (toLat === null || toLat < -90 || toLat > 90) {
-      errors.push('Широта финиша должна быть числом от −90 до 90.')
+      errors.push('Широта точки Б должна быть числом от −90 до 90.')
     }
     if (toLon === null || toLon < -180 || toLon > 180) {
-      errors.push('Долгота финиша должна быть числом от −180 до 180.')
+      errors.push('Долгота точки Б должна быть числом от −180 до 180.')
     }
 
     setValidationError(errors.length > 0 ? errors.join(' ') : null)
@@ -131,15 +131,31 @@ export function RouteSection() {
     }
   }
 
+  function handleReset() {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setFromLatitude('')
+    setFromLongitude('')
+    setToLatitude('')
+    setToLongitude('')
+    setResult(null)
+    setError(null)
+    setValidationError(null)
+    setLoading(false)
+  }
+
+  const mapPointA = parseMapPoint(fromLatitude, fromLongitude)
+  const mapPointB = parseMapPoint(toLatitude, toLongitude)
+
   return (
     <section className="reverse-section route-section" aria-labelledby="route-heading">
       <header className="reverse-section__header">
         <div>
           <p className="section-eyebrow">Маршрут по OpenStreetMap</p>
-          <h2 id="route-heading">Маршрут между точками</h2>
+          <h2 id="route-heading">Маршрут по дорогам</h2>
         </div>
         <p className="reverse-section__lead">
-          Укажите координаты старта и финиша — OSRM построит автомобильный маршрут по данным
+          Укажите координаты точек А и Б — OSRM построит автомобильный маршрут по данным
           OpenStreetMap. Базовый адрес OSRM настраивается и может быть заменён на собственный.
         </p>
       </header>
@@ -147,19 +163,12 @@ export function RouteSection() {
       <div className="card reverse-card route-card">
         <div className="reverse-layout route-layout">
           <div className="reverse-map-pane">
-            {result ? (
-              <div className="map-frame reverse-map-frame route-map-frame">
-                <RouteMap route={result} />
-              </div>
-            ) : (
-              <div className="map-frame reverse-map-frame route-map-frame route-map-placeholder">
-                <RouteIcon size={34} aria-hidden="true" />
-                <p>Маршрут появится на карте после расчёта</p>
-              </div>
-            )}
+            <div className="map-frame reverse-map-frame route-map-frame">
+              <RouteMap route={result} pointA={mapPointA} pointB={mapPointB} />
+            </div>
             <p className="reverse-map-caption">
-              На карте — линия маршрута и маркеры старта и финиша. Координаты концов линии
-              привязаны OSRM к ближайшим дорогам.
+              На карте — точки <span>А</span> и <span>Б</span>. После расчёта появится линия
+              маршрута по дорогам OSRM; перед расчётом маркеры показывают выбранные координаты.
             </p>
           </div>
 
@@ -167,10 +176,10 @@ export function RouteSection() {
             <form className="reverse-form route-form" onSubmit={handleSubmit} noValidate>
               <div className="route-points">
                 <fieldset className="route-point">
-                  <legend>Старт</legend>
+                  <legend>А</legend>
                   <div className="tool-field-row">
                     <div className="tool-field">
-                      <label htmlFor="route-from-latitude">Широта старта</label>
+                      <label htmlFor="route-from-latitude">Широта точки А</label>
                       <input
                         id="route-from-latitude"
                         className="tool-input"
@@ -179,13 +188,14 @@ export function RouteSection() {
                         value={fromLatitude}
                         onChange={(event) => {
                           setFromLatitude(event.target.value)
+                          setResult(null)
                           clearValidation()
                         }}
                         autoComplete="off"
                       />
                     </div>
                     <div className="tool-field">
-                      <label htmlFor="route-from-longitude">Долгота старта</label>
+                      <label htmlFor="route-from-longitude">Долгота точки А</label>
                       <input
                         id="route-from-longitude"
                         className="tool-input"
@@ -194,6 +204,7 @@ export function RouteSection() {
                         value={fromLongitude}
                         onChange={(event) => {
                           setFromLongitude(event.target.value)
+                          setResult(null)
                           clearValidation()
                         }}
                         autoComplete="off"
@@ -203,10 +214,10 @@ export function RouteSection() {
                 </fieldset>
 
                 <fieldset className="route-point">
-                  <legend>Финиш</legend>
+                  <legend>Б</legend>
                   <div className="tool-field-row">
                     <div className="tool-field">
-                      <label htmlFor="route-to-latitude">Широта финиша</label>
+                      <label htmlFor="route-to-latitude">Широта точки Б</label>
                       <input
                         id="route-to-latitude"
                         className="tool-input"
@@ -215,13 +226,14 @@ export function RouteSection() {
                         value={toLatitude}
                         onChange={(event) => {
                           setToLatitude(event.target.value)
+                          setResult(null)
                           clearValidation()
                         }}
                         autoComplete="off"
                       />
                     </div>
                     <div className="tool-field">
-                      <label htmlFor="route-to-longitude">Долгота финиша</label>
+                      <label htmlFor="route-to-longitude">Долгота точки Б</label>
                       <input
                         id="route-to-longitude"
                         className="tool-input"
@@ -230,6 +242,7 @@ export function RouteSection() {
                         value={toLongitude}
                         onChange={(event) => {
                           setToLongitude(event.target.value)
+                          setResult(null)
                           clearValidation()
                         }}
                         autoComplete="off"
@@ -254,12 +267,19 @@ export function RouteSection() {
                   )}
                   <span>{loading ? 'Строим маршрут…' : 'Построить маршрут'}</span>
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary tool-button"
+                  onClick={handleReset}
+                >
+                  Сбросить
+                </button>
               </div>
 
               <p className="tool-note">
-                Пример: от Тверской улицы, 7 до центральной части Москвы. Координаты можно
-                вводить с десятичной запятой. Сейчас используется демо-сервер OSRM; собственный
-                подключается через <code>Routing:BaseUrl</code>.
+                Пример: от Тверской улицы, 7 до центральной части Москвы — точки А и Б.
+                Координаты можно вводить с десятичной запятой. Сейчас используется демо-сервер
+                OSRM; собственный подключается через <code>Routing:BaseUrl</code>.
               </p>
             </form>
 
@@ -303,9 +323,9 @@ export function RouteSection() {
 
                 <p className="reverse-result__matched">
                   <span>Координаты для расчёта</span>
-                  Старт: {formatCoordinates(result.from.latitude, result.from.longitude)}
-                  <br />
-                  Финиш: {formatCoordinates(result.to.latitude, result.to.longitude)}
+                      А: {formatCoordinates(result.from.latitude, result.from.longitude)}
+                      <br />
+                      Б: {formatCoordinates(result.to.latitude, result.to.longitude)}
                 </p>
 
                 {result.steps.length > 0 && (
@@ -347,6 +367,23 @@ function parseCoordinate(value: string): number | null {
 
   const parsed = Number(normalized)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+function parseMapPoint(latitudeText: string, longitudeText: string): Coordinates | null {
+  const latitude = parseCoordinate(latitudeText)
+  const longitude = parseCoordinate(longitudeText)
+  if (
+    latitude === null ||
+    longitude === null ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null
+  }
+
+  return { latitude, longitude }
 }
 
 function formatRouteDistance(distanceMeters: number): string {
