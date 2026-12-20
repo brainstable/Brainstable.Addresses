@@ -50,9 +50,10 @@ declare module 'sweety-map' {
     ): this
   }
 
-  export interface TileLayerOptions {
-    attribution?: string | null
-    subdomains?: string | string[]
+export interface TileLayerOptions {
+  attribution?: string | null
+  attributionName?: string | null
+  subdomains?: string | string[]
     minZoom?: number
     maxZoom?: number
     maxNativeZoom?: number

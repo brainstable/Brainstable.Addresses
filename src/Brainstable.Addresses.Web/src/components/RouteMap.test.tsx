@@ -33,6 +33,9 @@ describe('RouteMap на Sweety', () => {
     expect(container.querySelector('.sweety-control-attribution')?.textContent).toContain(
       'Sweety',
     )
+    expect(container.querySelector('.sweety-control-attribution')?.textContent).not.toContain(
+      'участники',
+    )
 
     unmount()
     expect(container.querySelector('.sweety-container')).toBeNull()
