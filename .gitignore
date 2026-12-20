@@ -23,6 +23,12 @@ secrets.json
 # Сборка веб-интерфейса, которая раздаётся API
 src/Brainstable.Addresses.Api/wwwroot/
 
+# Локальный индекс ГАР
+src/Brainstable.Addresses.Api/data/
+*.db
+*.db-shm
+*.db-wal
+
 # Прочее
 *.log
 *.tmp

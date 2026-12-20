@@ -9,6 +9,11 @@ namespace Brainstable.Addresses.Tests;
 
 internal sealed class ApiFactory : WebApplicationFactory<Program>
 {
+    private readonly string _dataDirectory = Path.Combine(
+        AppContext.BaseDirectory,
+        "test-data",
+        Guid.NewGuid().ToString("N"));
+
     public StubGeocodingProvider Geocoding { get; } = new();
 
     public StubFiasClient Fias { get; } = new();
@@ -16,6 +21,9 @@ internal sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        Directory.CreateDirectory(_dataDirectory);
+        builder.UseSetting("GarIndex:DatabasePath", Path.Combine(_dataDirectory, "gar-index.db"));
+        builder.UseSetting("GarIndex:RefreshIntervalMinutes", "0");
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IGeocodingProvider>();
@@ -23,5 +31,27 @@ internal sealed class ApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IFiasClient>();
             services.AddSingleton<IFiasClient>(Fias);
         });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(_dataDirectory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Временный каталог мог остаться заблокированным после остановки SQLite.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Очистка временного каталога не должна влиять на результат тестов.
+        }
     }
 }

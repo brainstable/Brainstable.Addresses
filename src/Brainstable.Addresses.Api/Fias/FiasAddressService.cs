@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Brainstable.Addresses.Contracts;
 using Brainstable.Addresses.Errors;
+using Brainstable.Addresses.GarIndex;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Microsoft.Extensions.Caching.Memory;
@@ -39,19 +40,22 @@ internal sealed class FiasAddressService : IFiasAddressService
     private readonly FiasOptions _options;
     private readonly IMemoryCache _cache;
     private readonly ILogger<FiasAddressService> _logger;
+    private readonly IGarLocalIndex? _localIndex;
 
     public FiasAddressService(
         IAddressNormalizer normalizer,
         IFiasClient fiasClient,
         IOptions<FiasOptions> options,
         IMemoryCache cache,
-        ILogger<FiasAddressService> logger)
+        ILogger<FiasAddressService> logger,
+        IGarLocalIndex? localIndex = null)
     {
         _normalizer = normalizer;
         _fiasClient = fiasClient;
         _options = options.Value;
         _cache = cache;
         _logger = logger;
+        _localIndex = localIndex;
     }
 
     public async Task<GarMatchResponse> MatchAsync(
@@ -85,6 +89,15 @@ internal sealed class FiasAddressService : IFiasAddressService
             Gar = match,
         };
 
+        var objectsToIndex = new List<GarAddressObject>();
+        if (match.Object is not null)
+        {
+            objectsToIndex.Add(match.Object);
+        }
+
+        objectsToIndex.AddRange(match.Candidates.Select(candidate => candidate.Object));
+        await TryIndexAsync(objectsToIndex, "match", cancellationToken);
+
         if (_options.MatchCacheMinutes > 0)
         {
             _cache.Set(cacheKey, response, TimeSpan.FromMinutes(_options.MatchCacheMinutes));
@@ -109,12 +122,14 @@ internal sealed class FiasAddressService : IFiasAddressService
                 "В ГАР не найден объект с указанным GUID.");
         }
 
-        return FiasObjectMapper.MapOrNull(item) ??
-               throw new ApiException(
-                   StatusCodes.Status502BadGateway,
-                   "FIAS_PROVIDER_ERROR",
-                   "Ошибка ФИАС",
-                   "API ФИАС вернул объект без GUID.");
+        var garObject = FiasObjectMapper.MapOrNull(item) ??
+                        throw new ApiException(
+                            StatusCodes.Status502BadGateway,
+                            "FIAS_PROVIDER_ERROR",
+                            "Ошибка ФИАС",
+                            "API ФИАС вернул объект без GUID.");
+        await TryIndexAsync([garObject], "object", cancellationToken);
+        return garObject;
     }
 
     public async Task<GarHintsResponse> GetHintsAsync(
@@ -156,10 +171,12 @@ internal sealed class FiasAddressService : IFiasAddressService
         var items = await _fiasClient.GetAddressItemsAsync(filter, cancellationToken);
         var mapped = MapItems(items);
         var hasMore = mapped.Count > request.Limit;
+        var selectedItems = mapped.Take(request.Limit).ToArray();
+        await TryIndexAsync(selectedItems, "items", cancellationToken);
 
         return new GarItemsResponse
         {
-            Items = mapped.Take(request.Limit).ToArray(),
+            Items = selectedItems,
             HasMore = hasMore,
         };
     }
@@ -182,6 +199,7 @@ internal sealed class FiasAddressService : IFiasAddressService
                 "В ГАР не найден объект с указанным кадастровым номером.");
         }
 
+        await TryIndexAsync(mapped, "cadastral", cancellationToken);
         return new GarCadastralLookupResponse { Items = mapped };
     }
 
@@ -234,6 +252,39 @@ internal sealed class FiasAddressService : IFiasAddressService
         }
 
         return mapped;
+    }
+
+    private async Task TryIndexAsync(
+        IEnumerable<GarAddressObject> garObjects,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        if (_localIndex is null)
+        {
+            return;
+        }
+
+        var distinctObjects = garObjects
+            .Where(item => item.ObjectGuid != Guid.Empty)
+            .DistinctBy(item => item.ObjectGuid)
+            .ToArray();
+        if (distinctObjects.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await _localIndex.UpsertManyAsync(distinctObjects, source, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Не удалось обновить локальный индекс ГАР.");
+        }
     }
 
     private static string? NullIfWhiteSpace(string? value) =>

@@ -325,6 +325,109 @@ public sealed class GarApiIntegrationTests : IDisposable
         Assert.Equal("VALIDATION_ERROR", invalid.RootElement.GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task Gar_match_populates_local_index_and_refresh_tracks_changes()
+    {
+        _factory.Fias.SearchHandler = _ =>
+        [
+            Item(
+                57156938,
+                HouseGuid,
+                10,
+                "город Москва, улица Тверская, дом 7",
+                postalCode: "125009"),
+        ];
+
+        var matchResponse = await _client.PostAsJsonAsync(
+            "/api/v1/addresses/gar/match",
+            new { address = "г. Москва, ул. Тверская, д. 7" });
+        Assert.Equal(HttpStatusCode.OK, matchResponse.StatusCode);
+
+        var statusResponse = await _client.GetAsync("/api/v1/gar/index/status");
+        Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+        using (var status = JsonDocument.Parse(await statusResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.True(status.RootElement.GetProperty("enabled").GetBoolean());
+            Assert.Equal(1, status.RootElement.GetProperty("indexedObjects").GetInt32());
+            Assert.Equal(1, status.RootElement.GetProperty("changeCount").GetInt32());
+        }
+
+        var localResponse = await _client.GetAsync($"/api/v1/gar/index/objects/{HouseGuid:D}");
+        Assert.Equal(HttpStatusCode.OK, localResponse.StatusCode);
+        using (var local = JsonDocument.Parse(await localResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(HouseGuid.ToString("D"), local.RootElement.GetProperty("objectGuid").GetString());
+            Assert.Equal("город Москва, улица Тверская, дом 7", local.RootElement.GetProperty("fullName").GetString());
+        }
+
+        var firstChangesResponse = await _client.GetAsync("/api/v1/gar/index/changes");
+        Assert.Equal(HttpStatusCode.OK, firstChangesResponse.StatusCode);
+        using (var changes = JsonDocument.Parse(await firstChangesResponse.Content.ReadAsStringAsync()))
+        {
+            var change = changes.RootElement.GetProperty("items").EnumerateArray().Single();
+            Assert.Equal("discovered", change.GetProperty("changeType").GetString());
+            Assert.Equal(HouseGuid.ToString("D"), change.GetProperty("objectGuid").GetString());
+            Assert.Equal("match", change.GetProperty("source").GetString());
+        }
+
+        _factory.Fias.GuidHandler = requested => requested == HouseGuid
+            ?
+            [
+                Item(
+                    57156938,
+                    HouseGuid,
+                    10,
+                    "город Москва, улица Тверская, дом 7",
+                    postalCode: "125010"),
+            ]
+            : [];
+        var refreshResponse = await _client.PostAsync("/api/v1/gar/index/refresh", content: null);
+        Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
+        using (var refresh = JsonDocument.Parse(await refreshResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(1, refresh.RootElement.GetProperty("checked").GetInt32());
+            Assert.Equal(1, refresh.RootElement.GetProperty("updated").GetInt32());
+            Assert.Equal(0, refresh.RootElement.GetProperty("unchanged").GetInt32());
+            Assert.Equal(0, refresh.RootElement.GetProperty("failed").GetInt32());
+        }
+
+        var updatedChangesResponse = await _client.GetAsync("/api/v1/gar/index/changes");
+        using (var changes = JsonDocument.Parse(await updatedChangesResponse.Content.ReadAsStringAsync()))
+        {
+            var items = changes.RootElement.GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(2, items.Length);
+            Assert.Equal("updated", items[0].GetProperty("changeType").GetString());
+            Assert.Contains(
+                "postalCode",
+                items[0].GetProperty("changedFields").EnumerateArray().Select(item => item.GetString()));
+            Assert.Equal("refresh", items[0].GetProperty("source").GetString());
+        }
+
+        var updatedStatusResponse = await _client.GetAsync("/api/v1/gar/index/status");
+        using (var status = JsonDocument.Parse(await updatedStatusResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(1, status.RootElement.GetProperty("indexedObjects").GetInt32());
+            Assert.Equal(2, status.RootElement.GetProperty("changeCount").GetInt32());
+            Assert.True(status.RootElement.GetProperty("lastRefreshSucceeded").GetBoolean());
+            Assert.Equal(JsonValueKind.String, status.RootElement.GetProperty("lastRefreshAt").ValueKind);
+        }
+
+        var missingResponse = await _client.GetAsync($"/api/v1/gar/index/objects/{Guid.NewGuid():D}");
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+        using (var missing = JsonDocument.Parse(await missingResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("GAR_INDEX_OBJECT_NOT_FOUND", missing.RootElement.GetProperty("code").GetString());
+        }
+
+        var invalidQueryResponse = await _client.GetAsync("/api/v1/gar/index/changes?limit=0");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidQueryResponse.StatusCode);
+        using (var invalid = JsonDocument.Parse(await invalidQueryResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("VALIDATION_ERROR", invalid.RootElement.GetProperty("code").GetString());
+            Assert.True(invalid.RootElement.GetProperty("errors").TryGetProperty("limit", out _));
+        }
+    }
+
     public void Dispose()
     {
         _client.Dispose();

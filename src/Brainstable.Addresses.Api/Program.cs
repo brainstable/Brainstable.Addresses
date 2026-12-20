@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Brainstable.Addresses.Errors;
 using Brainstable.Addresses.Fias;
+using Brainstable.Addresses.GarIndex;
 using Brainstable.Addresses.Geocoding;
 using Brainstable.Addresses.Normalization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -90,6 +91,21 @@ builder.Services.AddHttpClient(FiasHttpClients.Api, client => client.Timeout = T
 builder.Services.AddSingleton<IFiasTokenProvider, FiasTokenProvider>();
 builder.Services.AddSingleton<IFiasClient, FiasClient>();
 builder.Services.AddSingleton<IFiasAddressService, FiasAddressService>();
+builder.Services.AddOptions<GarIndexOptions>()
+    .Bind(builder.Configuration.GetSection(GarIndexOptions.SectionName))
+    .Validate(
+        options => !options.Enabled ||
+                   (!string.IsNullOrWhiteSpace(options.DatabasePath) && options.DatabasePath.Length <= 500),
+        "GarIndex:DatabasePath должен быть непустым путём длиной до 500 символов.")
+    .Validate(
+        options => options.RefreshIntervalMinutes is >= 0 and <= 10080,
+        "GarIndex:RefreshIntervalMinutes должен быть от 0 до 10080.")
+    .Validate(
+        options => options.MaxObjectsPerRefresh is >= 1 and <= 1000,
+        "GarIndex:MaxObjectsPerRefresh должен быть от 1 до 1000.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IGarLocalIndex, GarLocalIndex>();
+builder.Services.AddHostedService<GarIndexRefreshService>();
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>
