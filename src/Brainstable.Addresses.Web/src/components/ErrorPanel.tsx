@@ -4,21 +4,22 @@ import type { ApiError } from '../api/client'
 interface ErrorPanelProps {
   error: ApiError
   onRetry: () => void
+  headingId?: string
 }
 
-export function ErrorPanel({ error, onRetry }: ErrorPanelProps) {
+export function ErrorPanel({ error, onRetry, headingId = 'error-heading' }: ErrorPanelProps) {
   const fieldErrors = Object.entries(error.problem?.errors ?? {})
   const traceId = error.problem?.traceId
   const retryAfter = error.problem?.retryAfterSeconds
 
   return (
-    <section className="card error-card" role="alert" aria-labelledby="error-heading">
+    <section className="card error-card" role="alert" aria-labelledby={headingId}>
       <div className="error-card__icon" aria-hidden="true">
         <CircleAlert size={23} />
       </div>
       <div className="error-card__body">
         <p className="section-eyebrow">Не получилось</p>
-        <h2 id="error-heading">{error.title}</h2>
+        <h2 id={headingId}>{error.title}</h2>
         <p className="error-detail">{error.detail}</p>
 
         {fieldErrors.length > 0 && (

@@ -3,6 +3,7 @@ import {
   garFixture,
   garHintsFixture,
   geocodeFixture,
+  reverseFixture,
   warningNormalizeFixture,
 } from '../src/test/fixtures'
 
@@ -28,6 +29,7 @@ interface BackendMock {
   geocodeRequests: AddressRequest[]
   garRequests: AddressRequest[]
   hintRequests: string[]
+  reverseRequests: { latitude: number; longitude: number }[]
 }
 
 async function mockBackend(
@@ -38,6 +40,7 @@ async function mockBackend(
     gar?: AddressHandler
     hints?: (query: string) => MockResult
     cadastral?: () => MockResult
+    reverse?: (request: { latitude: number; longitude: number }) => MockResult
     postalStatus?: () => MockResult
     postalLookup?: (index: string) => MockResult
     postalRefresh?: () => MockResult
@@ -48,6 +51,7 @@ async function mockBackend(
     geocodeRequests: [],
     garRequests: [],
     hintRequests: [],
+    reverseRequests: [],
   }
 
   await page.route('**/tile.openstreetmap.org/**', async (route) => {
@@ -161,6 +165,19 @@ async function mockBackend(
   await page.route('**/api/v1/addresses/**', async (route: Route) => {
     const request = route.request()
     const url = new URL(request.url())
+
+    if (url.pathname.endsWith('/reverse')) {
+      const latitude = Number(url.searchParams.get('latitude'))
+      const longitude = Number(url.searchParams.get('longitude'))
+      calls.reverseRequests.push({ latitude, longitude })
+      const result = handlers.reverse?.({ latitude, longitude }) ?? {
+        status: 200,
+        body: reverseFixture,
+      }
+      await fulfillResult(route, result)
+      return
+    }
+
     const payload = request.postDataJSON() as AddressRequest
 
     if (url.pathname.endsWith('/normalize')) {
@@ -245,14 +262,16 @@ test('геокодирует адрес, рисует карту Sweety и со�
   await expect(page.locator('.coord-value').first()).toContainText('55.758339')
   await expect(page.locator('.coord-value').nth(1)).toContainText('37.611010')
 
-  await expect(page.locator('.address-map.sweety-container')).toBeVisible()
-  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
-  await expect(page.locator('.map-popup')).toContainText('55.758339, 37.611010')
+  await expect(page.locator('.workspace .address-map.sweety-container')).toBeVisible()
+  await expect(page.locator('.workspace .address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.workspace .map-popup')).toContainText('55.758339, 37.611010')
   await expect
-    .poll(() => page.locator('.address-map .sweety-tile-loaded').count())
+    .poll(() => page.locator('.workspace .address-map .sweety-tile-loaded').count())
     .toBeGreaterThan(0)
-  await expect(page.locator('.sweety-control-attribution')).toContainText('OpenStreetMap')
-  await expect(page.locator('.sweety-control-attribution')).toContainText('Sweety')
+  await expect(page.locator('.workspace .sweety-control-attribution')).toContainText(
+    'OpenStreetMap',
+  )
+  await expect(page.locator('.workspace .sweety-control-attribution')).toContainText('Sweety')
 
   expect(calls.geocodeRequests).toEqual([
     { address: 'г Москва, ул Тверская, д 7', minPrecision: 'house' },
@@ -272,7 +291,7 @@ test('геокодирует адрес, рисует карту Sweety и со�
     .click()
 
   await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
-  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.workspace .address-map .sweety-marker')).toHaveCount(1)
   await expect(page.locator('.coord-value').first()).toContainText('55.758339')
   expect(calls.geocodeRequests).toHaveLength(1)
 })
@@ -293,7 +312,7 @@ test('нормализует адрес, показывает предупреж
   await expect(page.locator('.components-grid')).toContainText('ул. Тверская')
   await expect(page.locator('.components-grid')).toContainText('д. 7')
   await expect(page.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeVisible()
-  await expect(page.locator('.address-map.sweety-container')).toHaveCount(0)
+  await expect(page.locator('.workspace .address-map.sweety-container')).toHaveCount(0)
 
   expect(calls.normalizeRequests).toEqual([{ address: 'Москва, Тверская, 7' }])
   expect(calls.geocodeRequests).toEqual([])
@@ -318,7 +337,7 @@ test('проверяет адрес по ГАР, показывает GUID и с
   await expect(page.locator('.gar-guid')).toContainText('cb983f95-4865-4320-bba0-ab6edc396ba5')
   await expect(page.locator('.gar-card')).toContainText('Центральный федеральный округ')
   await expect(page.locator('.gar-card')).toContainText('Дополнительные реквизиты')
-  await expect(page.locator('.address-map.sweety-container')).toHaveCount(0)
+  await expect(page.locator('.workspace .address-map.sweety-container')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Покажем адрес на карте' })).toBeVisible()
 
   expect(calls.garRequests).toEqual([{ address: 'г Москва, ул Тверская, д 7' }])
@@ -399,7 +418,7 @@ test('показывает ошибку точности и успешно по�
     address: 'г. Москва, ул. Тверская',
     minPrecision: 'house',
   })
-  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.workspace .address-map .sweety-marker')).toHaveCount(1)
 })
 
 test('валидирует пустой адрес и не отправляет запрос', async ({ page }) => {
@@ -430,7 +449,7 @@ test('мобильная версия не создаёт горизонталь
   await page.getByRole('button', { name: 'Найти координаты', exact: true }).click()
 
   await expect(page.getByRole('heading', { name: 'Адрес найден' })).toBeVisible()
-  await expect(page.locator('.address-map .sweety-marker')).toHaveCount(1)
+  await expect(page.locator('.workspace .address-map .sweety-marker')).toHaveCount(1)
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0)
@@ -576,4 +595,53 @@ test('находит объекты почтовой связи по индек�
 
   await card.getByRole('button', { name: 'Обновить справочник', exact: true }).click()
   await expect(card).toContainText(/Записей в справочнике: 62\s156/)
+})
+
+test('обратное геокодирование показывает адрес, компоненты и расстояние по координатам', async ({
+  page,
+}) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  const section = page.getByRole('region', { name: 'Координаты → ближайший адрес' })
+  await expect(section).toBeVisible()
+  await expect(section.getByLabel('Широта', { exact: true })).toHaveValue('55.758339')
+  await expect(section.getByLabel('Долгота', { exact: true })).toHaveValue('37.611010')
+  await expect(section.locator('.sweety-marker')).toHaveCount(1)
+
+  await section.getByRole('button', { name: 'Найти адрес по координатам', exact: true }).click()
+
+  await expect(
+    section.getByRole('heading', {
+      name: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(section).toContainText('≈ 87 м')
+  await expect(section).toContainText('Центральный университет, 7, Тверская улица, Москва')
+  await expect(section).toContainText('Nominatim · ID 431431981')
+  await expect(section).toContainText('Тверской р-н')
+
+  expect(calls.reverseRequests).toEqual([{ latitude: 55.758339, longitude: 37.61101 }])
+})
+
+test('обратное геокодирование запускается по клику на карту', async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  const section = page.getByRole('region', { name: 'Координаты → ближайший адрес' })
+  const map = section.locator('.reverse-map-frame .address-map')
+  await expect(map).toBeVisible()
+  await map.scrollIntoViewIfNeeded()
+  const box = await map.boundingBox()
+  if (!box) {
+    throw new Error('Не удалось определить размеры карты обратного геокодирования.')
+  }
+
+  await page.mouse.click(box.x + box.width * 0.65, box.y + box.height * 0.6)
+
+  await expect.poll(() => calls.reverseRequests.length).toBeGreaterThan(0)
+  await expect(section.locator('.reverse-result')).toContainText('435678')
+  await expect(section.locator('.reverse-result')).toContainText('Центральный университет')
+  await expect(section.getByLabel('Широта', { exact: true })).not.toHaveValue('55.758339')
 })

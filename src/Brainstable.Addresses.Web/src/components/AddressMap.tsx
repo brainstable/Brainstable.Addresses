@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Icon, Map, Marker, TileLayer } from 'sweety-map'
+import { Icon, Map, Marker, TileLayer, type MapEvent } from 'sweety-map'
 import type { Coordinates, GeocodePrecision } from '../api/types'
 import { formatCoordinates } from '../utils/labels'
 
@@ -7,6 +7,9 @@ interface AddressMapProps {
   coordinates: Coordinates
   label: string
   precision: GeocodePrecision
+  zoom?: number
+  ariaLabel?: string
+  onPick?: (coordinates: Coordinates) => void
 }
 
 const TILE_URL =
@@ -41,15 +44,28 @@ const ZOOM_BY_PRECISION: Record<GeocodePrecision, number> = {
  * Интерактивная карта на Sweety (Brainstable).
  * Sweety подключён через Vite-alias к исходникам git-сабмодуля `vendor/sweety`.
  */
-export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
+export function AddressMap({
+  coordinates,
+  label,
+  precision,
+  zoom,
+  ariaLabel,
+  onPick,
+}: AddressMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const markerRef = useRef<Marker | null>(null)
+  const onPickRef = useRef(onPick)
+  const pickable = Boolean(onPick)
   const initialCenterRef = useRef<[number, number]>([
     coordinates.latitude,
     coordinates.longitude,
   ])
   const initialZoomRef = useRef(ZOOM_BY_PRECISION[precision])
+
+  useEffect(() => {
+    onPickRef.current = onPick
+  }, [onPick])
 
   useEffect(() => {
     const container = containerRef.current
@@ -73,11 +89,24 @@ export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
       maxZoom: 19,
     }).addTo(map)
 
+    const handleMapClick = (event: MapEvent) => {
+      const pick = onPickRef.current
+      if (!pick) {
+        return
+      }
+
+      pick({
+        latitude: normalizeCoordinate(event.latlng.lat),
+        longitude: normalizeCoordinate(event.latlng.lng),
+      })
+    }
+    map.on('click', handleMapClick)
     mapRef.current = map
 
     return () => {
       markerRef.current = null
       mapRef.current = null
+      map.off('click', handleMapClick)
       map.remove()
     }
   }, [])
@@ -89,10 +118,10 @@ export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
     }
 
     const position: [number, number] = [coordinates.latitude, coordinates.longitude]
-    const zoom = ZOOM_BY_PRECISION[precision]
+    const zoomLevel = zoom ?? ZOOM_BY_PRECISION[precision]
 
     markerRef.current?.remove()
-    map.setView(position, zoom, { animate: false })
+    map.setView(position, zoomLevel, { animate: false })
 
     const icon = new Icon({
       iconUrl: PIN_ICON_URL,
@@ -106,7 +135,19 @@ export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
       title: label,
       alt: `Найденный адрес: ${label}`,
       riseOnHover: true,
+      draggable: pickable,
     }).addTo(map)
+    if (pickable) {
+      marker.on('dragend', (event) => {
+        const pick = onPickRef.current
+        if (pick) {
+          pick({
+            latitude: normalizeCoordinate(event.latlng.lat),
+            longitude: normalizeCoordinate(event.latlng.lng),
+          })
+        }
+      })
+    }
 
     const popup = document.createElement('div')
     popup.className = 'map-popup'
@@ -125,14 +166,18 @@ export function AddressMap({ coordinates, label, precision }: AddressMapProps) {
     marker.openPopup()
     markerRef.current = marker
     map.invalidateSize()
-  }, [coordinates.latitude, coordinates.longitude, label, precision])
+  }, [coordinates.latitude, coordinates.longitude, label, precision, zoom, pickable])
 
   return (
     <div
       ref={containerRef}
       className="address-map"
       role="region"
-      aria-label={`Карта с найденным адресом: ${label}`}
+      aria-label={ariaLabel ?? `Карта с найденным адресом: ${label}`}
     />
   )
+}
+
+function normalizeCoordinate(value: number): number {
+  return Number(value.toFixed(6))
 }

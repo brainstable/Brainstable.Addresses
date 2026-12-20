@@ -2014,6 +2014,181 @@
 
 /* Дополнительные инструменты ГАР */
 
+.reverse-section {
+  margin-top: 44px;
+  padding-top: 30px;
+  border-top: 1px solid var(--line);
+}
+
+.reverse-section__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 28px;
+  margin-bottom: 18px;
+}
+
+.reverse-section__header h2 {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: clamp(1.35rem, 2.3vw, 1.6rem);
+  font-weight: 780;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+}
+
+.reverse-section__lead {
+  max-width: 520px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.reverse-card {
+  padding: 22px;
+}
+
+.reverse-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  align-items: start;
+  gap: 22px;
+}
+
+.reverse-map-pane,
+.reverse-content {
+  min-width: 0;
+}
+
+.reverse-map-frame {
+  height: 348px;
+  border-radius: 16px;
+}
+
+.reverse-map-caption {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.reverse-map-caption span {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.reverse-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.reverse-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reverse-hint {
+  margin: -2px 0 0;
+}
+
+.reverse-result {
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.reverse-result__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reverse-result__head h3 {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 1.08rem;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.reverse-result__matched {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 0.77rem;
+  line-height: 1.5;
+}
+
+.reverse-result__matched span {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.reverse-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.reverse-facts div {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #f8fbff;
+}
+
+.reverse-facts dt {
+  color: var(--muted);
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+.reverse-facts dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.reverse-result__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+.reverse-osm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary-strong);
+  font-size: 0.73rem;
+  font-weight: 680;
+  text-decoration: none;
+}
+
+.reverse-osm-link:hover {
+  text-decoration: underline;
+}
+
 .gar-tools {
   margin-top: 44px;
   padding-top: 30px;
@@ -2919,6 +3094,14 @@
     position: static;
   }
 
+  .reverse-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .reverse-map-frame {
+    height: 300px;
+  }
+
   .map-placeholder__visual {
     height: 190px;
   }
@@ -2981,6 +3164,22 @@
 
   .search-card__meta {
     display: none;
+  }
+
+  .reverse-card {
+    padding: 18px 16px;
+  }
+
+  .reverse-map-frame {
+    height: 265px;
+  }
+
+  .reverse-result__head {
+    flex-wrap: wrap;
+  }
+
+  .reverse-facts {
+    grid-template-columns: 1fr;
   }
 
   .input-shell {

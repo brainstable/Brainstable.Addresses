@@ -2,6 +2,17 @@ declare module 'sweety-map' {
   export type LatLngTuple = [number, number]
   export type LatLngLike = LatLngTuple | { lat: number; lng: number }
 
+  export interface LatLng {
+    lat: number
+    lng: number
+    clone(): LatLng
+  }
+
+  export interface MapEvent {
+    latlng: LatLng
+    originalEvent?: Event
+  }
+
   export interface MapOptions {
     center?: LatLngLike
     zoom?: number
@@ -25,6 +36,8 @@ declare module 'sweety-map' {
     remove(): this
     getZoom(): number
     getContainer(): HTMLElement
+    on(type: 'click' | 'move' | 'moveend' | 'zoom' | 'zoomend', handler: (event: MapEvent) => void): this
+    off(type: 'click' | 'move' | 'moveend' | 'zoom' | 'zoomend', handler: (event: MapEvent) => void): this
   }
 
   export interface TileLayerOptions {
@@ -101,6 +114,10 @@ declare module 'sweety-map' {
     openPopup(latlng?: LatLngLike): this
     closePopup(): this
     getElement(): HTMLElement | null
+    getLatLng(): LatLng
+    setDraggable(draggable: boolean): this
+    on(type: 'dragstart' | 'drag' | 'dragend', handler: (event: MapEvent) => void): this
+    off(type: 'dragstart' | 'drag' | 'dragend', handler: (event: MapEvent) => void): this
   }
 
   export const version: string

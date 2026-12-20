@@ -259,6 +259,19 @@ export interface GeocodeAddressResponse extends NormalizeAddressResponse {
   matchedAddress: string
 }
 
+export interface ReverseGeocodeResponse {
+  queryCoordinates: Coordinates
+  coordinates: Coordinates
+  precision: GeocodePrecision
+  provider: string
+  providerPlaceId: string
+  matchedAddress: string
+  normalizedAddress: string
+  components: AddressComponents
+  warnings: AddressWarning[]
+  distanceMeters: number | null
+}
+
 export interface ApiProblem {
   title?: string
   status?: number

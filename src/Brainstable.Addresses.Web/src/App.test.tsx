@@ -10,28 +10,53 @@ import {
   garHintsFixture,
   geocodeFixture,
   normalizeFixture,
+  reverseFixture,
   warningNormalizeFixture,
 } from './test/fixtures'
 
 vi.mock('./components/AddressMap', () => ({
-  AddressMap: ({
-    coordinates,
-    label,
-    precision,
-  }: {
+  AddressMap: (props: {
     coordinates: { latitude: number; longitude: number }
     label: string
     precision: string
-  }) => (
-    <div
-      data-testid="address-map"
-      data-latitude={coordinates.latitude}
-      data-longitude={coordinates.longitude}
-      data-precision={precision}
-    >
-      {label}
-    </div>
-  ),
+    zoom?: number
+    ariaLabel?: string
+    onPick?: (coordinates: { latitude: number; longitude: number }) => void
+  }) => {
+    if (props.onPick) {
+      return (
+        <div
+          data-testid="reverse-map"
+          data-latitude={props.coordinates.latitude}
+          data-longitude={props.coordinates.longitude}
+          data-zoom={props.zoom}
+          role="region"
+          aria-label={props.ariaLabel}
+        >
+          <span>{props.label}</span>
+          <button
+            type="button"
+            onClick={() =>
+              props.onPick?.({ latitude: 59.935872, longitude: 30.325899 })
+            }
+          >
+            Выбрать точку на карте
+          </button>
+        </div>
+      )
+    }
+
+    return (
+      <div
+        data-testid="address-map"
+        data-latitude={props.coordinates.latitude}
+        data-longitude={props.coordinates.longitude}
+        data-precision={props.precision}
+      >
+        {props.label}
+      </div>
+    )
+  },
 }))
 
 type FetchHandler = (init?: RequestInit) => Response | Promise<Response>
@@ -41,6 +66,7 @@ function mockApi(
     health?: FetchHandler
     normalize?: FetchHandler
     geocode?: FetchHandler
+    reverse?: FetchHandler
     gar?: FetchHandler
     hints?: FetchHandler
     cadastral?: FetchHandler
@@ -68,6 +94,11 @@ function mockApi(
     }
     if (url === '/api/v1/addresses/geocode') {
       return handlers.geocode ? handlers.geocode(init) : createMockResponse(200, geocodeFixture)
+    }
+    if (url.startsWith('/api/v1/addresses/reverse?')) {
+      return handlers.reverse
+        ? handlers.reverse(init)
+        : createMockResponse(200, reverseFixture)
     }
     if (url === '/api/v1/addresses/gar/match') {
       return handlers.gar ? handlers.gar(init) : createMockResponse(200, garFixture)
@@ -898,6 +929,84 @@ describe('App', () => {
     ).toBeInTheDocument()
     expect(
       fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/postal-codes/1')),
+    ).toBe(false)
+  })
+
+  it('обратное геокодирование показывает адрес, компоненты и расстояние по координатам', async () => {
+    const fetchMock = mockApi({
+      reverse: () => createMockResponse(200, reverseFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(
+      screen.getByRole('heading', { name: 'Координаты → ближайший адрес' }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('reverse-map')).toHaveAttribute('data-zoom', '16')
+    expect(screen.getByTestId('reverse-map')).toHaveAttribute('data-latitude', '55.7583389')
+
+    const latitude = screen.getByLabelText('Широта')
+    const longitude = screen.getByLabelText('Долгота')
+    expect(latitude).toHaveValue('55.758339')
+    expect(longitude).toHaveValue('37.611010')
+    await user.clear(latitude)
+    await user.type(latitude, '55,7579')
+    await user.clear(longitude)
+    await user.type(longitude, '37.611')
+    await user.click(screen.getByRole('button', { name: 'Найти адрес по координатам' }))
+
+    expect(
+      await screen.findByRole('heading', {
+        name: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Тверской р-н')).toBeInTheDocument()
+    expect(screen.getByText('≈ 87 м')).toBeInTheDocument()
+    expect(
+      screen.getByText('Центральный университет, 7, Тверская улица, Москва'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Nominatim · ID 431431981')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/v1/addresses/reverse?latitude=55.7579&longitude=37.611')).toHaveLength(1)
+  })
+
+  it('обратное геокодирование запускает запрос при выборе точки на карте', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    await user.click(screen.getByRole('button', { name: 'Выбрать точку на карте' }))
+
+    expect(
+      await screen.findByRole('heading', {
+        name: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Широта')).toHaveValue('59.935872')
+    expect(screen.getByLabelText('Долгота')).toHaveValue('30.325899')
+    expect(screen.getByTestId('reverse-map')).toHaveAttribute('data-latitude', '59.935872')
+    expect(
+      callsTo(fetchMock, '/api/v1/addresses/reverse?latitude=59.935872&longitude=30.325899'),
+    ).toHaveLength(1)
+  })
+
+  it('обратное геокодирование проверяет диапазоны координат до запроса', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const latitude = screen.getByLabelText('Широта')
+    await user.clear(latitude)
+    await user.type(latitude, '91')
+    await user.click(screen.getByRole('button', { name: 'Найти адрес по координатам' }))
+
+    expect(
+      await screen.findByText('Широта должна быть числом от −90 до 90.'),
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/addresses/reverse')),
     ).toBe(false)
   })
 })

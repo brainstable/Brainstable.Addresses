@@ -4,6 +4,7 @@ import type {
   GarMatchResponse,
   GeocodeAddressResponse,
   NormalizeAddressResponse,
+  ReverseGeocodeResponse,
 } from '../api/types'
 
 export const normalizeFixture: NormalizeAddressResponse = {
@@ -49,6 +50,36 @@ export const geocodeFixture: GeocodeAddressResponse = {
   providerPlaceId: '195632678',
   matchedAddress:
     'Центральный телеграф, 7, Тверская улица, 58, Тверской район, Москва, Центральный федеральный округ, 125009, Россия',
+}
+
+export const reverseFixture: ReverseGeocodeResponse = {
+  queryCoordinates: {
+    latitude: 55.7579,
+    longitude: 37.611,
+  },
+  coordinates: {
+    latitude: 55.7585665,
+    longitude: 37.611717,
+  },
+  precision: 'house',
+  provider: 'nominatim',
+  providerPlaceId: '431431981',
+  matchedAddress: 'Центральный университет, 7, Тверская улица, Москва',
+  normalizedAddress: '435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7',
+  components: {
+    postalCode: '435678',
+    country: 'Россия',
+    region: null,
+    district: 'Тверской р-н',
+    locality: 'г. Москва',
+    street: 'ул. Тверская',
+    house: 'д. 7',
+    building: null,
+    apartment: null,
+    unclassified: [],
+  },
+  warnings: [],
+  distanceMeters: 87.2,
 }
 
 export const warningNormalizeFixture: NormalizeAddressResponse = {
