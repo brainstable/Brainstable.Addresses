@@ -132,6 +132,113 @@ public sealed class GeocodingServiceTests
         Assert.Empty(_provider.Requests);
     }
 
+    [Fact]
+    public async Task ReverseGeocode_maps_provider_result_and_normalizes_structured_address()
+    {
+        _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(new GeocodingResult
+        {
+            Latitude = 55.7585665,
+            Longitude = 37.6117170,
+            Precision = GeocodePrecision.House,
+            Provider = "nominatim",
+            ProviderPlaceId = "431431981",
+            MatchedAddress = "Центральный университет, 7, Тверская улица, Москва",
+            AddressText = "435678, Россия, Москва, Тверской район, Тверская улица, д. 7",
+        });
+        var service = CreateService();
+
+        var result = await service.ReverseGeocodeAsync(55.7579, 37.6110, CancellationToken.None);
+
+        Assert.Equal(55.7579, result.QueryCoordinates.Latitude);
+        Assert.Equal(37.6110, result.QueryCoordinates.Longitude);
+        Assert.Equal(55.7585665, result.Coordinates.Latitude);
+        Assert.Equal(37.6117170, result.Coordinates.Longitude);
+        Assert.Equal(GeocodePrecision.House, result.Precision);
+        Assert.Equal("nominatim", result.Provider);
+        Assert.Equal("431431981", result.ProviderPlaceId);
+        Assert.Equal("Центральный университет, 7, Тверская улица, Москва", result.MatchedAddress);
+        Assert.Equal(
+            "435678, Россия, Тверской р-н, г. Москва, ул. Тверская, д. 7",
+            result.NormalizedAddress);
+        Assert.Equal("г. Москва", result.Components.Locality);
+        Assert.Equal("Тверской р-н", result.Components.District);
+        Assert.Equal("ул. Тверская", result.Components.Street);
+        Assert.Equal("д. 7", result.Components.House);
+        Assert.Empty(result.Warnings);
+        Assert.InRange(result.DistanceMeters!.Value, 80, 95);
+
+        var request = Assert.Single(_provider.ReverseRequests);
+        Assert.Equal(55.7579, request.Latitude);
+        Assert.Equal(37.6110, request.Longitude);
+        Assert.Empty(_provider.Requests);
+    }
+
+    [Fact]
+    public async Task ReverseGeocode_falls_back_to_matched_address_when_address_text_is_missing()
+    {
+        _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(
+            CreateResult(GeocodePrecision.Street) with
+            {
+                MatchedAddress = "Тверская улица, Москва, Россия",
+            });
+        var service = CreateService();
+
+        var result = await service.ReverseGeocodeAsync(55.7583389, 37.6110096, CancellationToken.None);
+
+        Assert.Equal("Россия, г. Москва, ул. Тверская", result.NormalizedAddress);
+        Assert.Equal("ул. Тверская", result.Components.Street);
+    }
+
+    [Fact]
+    public async Task ReverseGeocode_throws_404_when_provider_returns_null()
+    {
+        _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(null);
+        var service = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.ReverseGeocodeAsync(0, 0, CancellationToken.None));
+
+        Assert.Equal(404, exception.StatusCode);
+        Assert.Equal("REVERSE_GEOCODING_NOT_FOUND", exception.Code);
+        Assert.Single(_provider.ReverseRequests);
+    }
+
+    [Theory]
+    [InlineData(-90.1, 0)]
+    [InlineData(90.1, 0)]
+    [InlineData(0, -180.1)]
+    [InlineData(0, 180.1)]
+    [InlineData(double.NaN, 0)]
+    [InlineData(0, double.PositiveInfinity)]
+    public async Task ReverseGeocode_throws_400_for_invalid_coordinates(double latitude, double longitude)
+    {
+        var service = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.ReverseGeocodeAsync(latitude, longitude, CancellationToken.None));
+
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Equal("INVALID_COORDINATES", exception.Code);
+        Assert.Empty(_provider.ReverseRequests);
+    }
+
+    [Fact]
+    public async Task ReverseGeocode_throws_422_when_provider_address_cannot_be_normalized()
+    {
+        _provider.ReverseHandler = (_, _) => Task.FromResult<GeocodingResult?>(
+            CreateResult(GeocodePrecision.Unknown) with
+            {
+                AddressText = "ыыы",
+            });
+        var service = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ApiException>(() =>
+            service.ReverseGeocodeAsync(55.7579, 37.6110, CancellationToken.None));
+
+        Assert.Equal(422, exception.StatusCode);
+        Assert.Equal("REVERSE_GEOCODING_NOT_NORMALIZED", exception.Code);
+    }
+
     private GeocodingService CreateService() => new(new AddressNormalizer(), _provider);
 
     private static GeocodingResult CreateResult(GeocodePrecision precision) => new()

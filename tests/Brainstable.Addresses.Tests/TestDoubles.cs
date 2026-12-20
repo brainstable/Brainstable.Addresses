@@ -13,10 +13,23 @@ public sealed class StubGeocodingProvider : IGeocodingProvider
 
     public List<GeocodingQuery> Requests { get; } = [];
 
+    public Func<ReverseGeocodingQuery, CancellationToken, Task<GeocodingResult?>> ReverseHandler { get; set; } =
+        (_, _) => Task.FromResult<GeocodingResult?>(null);
+
+    public List<ReverseGeocodingQuery> ReverseRequests { get; } = [];
+
     public Task<GeocodingResult?> GeocodeAsync(GeocodingQuery query, CancellationToken cancellationToken)
     {
         Requests.Add(query);
         return Handler(query, cancellationToken);
+    }
+
+    public Task<GeocodingResult?> ReverseGeocodeAsync(
+        ReverseGeocodingQuery query,
+        CancellationToken cancellationToken)
+    {
+        ReverseRequests.Add(query);
+        return ReverseHandler(query, cancellationToken);
     }
 }
 

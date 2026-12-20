@@ -74,6 +74,45 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
         return result;
     }
 
+    public async Task<GeocodingResult?> ReverseGeocodeAsync(
+        ReverseGeocodingQuery query,
+        CancellationToken cancellationToken)
+    {
+        var cacheKey =
+            $"reverse-geocoding:nominatim:v1:" +
+            $"{query.Latitude.ToString("R", CultureInfo.InvariantCulture)}:" +
+            $"{query.Longitude.ToString("R", CultureInfo.InvariantCulture)}";
+        if (_options.CacheTtlMinutes > 0 &&
+            _cache.TryGetValue(cacheKey, out GeocodingResult? cached) &&
+            cached is not null)
+        {
+            _logger.LogDebug("Результат обратного геокодирования взят из кэша.");
+            return cached;
+        }
+
+        var place = await FetchJsonAsync<NominatimPlace>(
+            BuildReverseRequestUri(query.Latitude, query.Longitude),
+            cancellationToken);
+        if (place is null || !string.IsNullOrWhiteSpace(place.Error))
+        {
+            return null;
+        }
+
+        var mapped = Map(place);
+        if (mapped is null)
+        {
+            return null;
+        }
+
+        var result = mapped with { AddressText = ComposeAddressText(place.Address) };
+        if (_options.CacheTtlMinutes > 0)
+        {
+            _cache.Set(cacheKey, result, TimeSpan.FromMinutes(_options.CacheTtlMinutes));
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Выполняет поиск от самого точного варианта к более простым. Если полный запрос
     /// не дал результата, пробуем убрать дом, затем административные компоненты,
@@ -219,7 +258,14 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
 
     private async Task<NominatimPlace[]> FetchAsync(string queryText, CancellationToken cancellationToken)
     {
-        var requestUri = BuildRequestUri(queryText);
+        var places = await FetchJsonAsync<NominatimPlace[]>(
+            BuildRequestUri(queryText),
+            cancellationToken);
+        return places ?? [];
+    }
+
+    private async Task<T?> FetchJsonAsync<T>(Uri requestUri, CancellationToken cancellationToken)
+    {
         await _rateLimiter.WaitAsync(cancellationToken);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -260,12 +306,10 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
-            var places = await JsonSerializer.DeserializeAsync<NominatimPlace[]>(
+            return await JsonSerializer.DeserializeAsync<T>(
                 stream,
                 JsonOptions,
                 timeoutCts.Token);
-
-            return places ?? [];
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -346,6 +390,38 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
         return new Uri($"{searchUri.AbsoluteUri}{separator}{string.Join('&', query)}");
     }
 
+    private Uri BuildReverseRequestUri(double latitude, double longitude)
+    {
+        var baseUrl = _options.BaseUrl.EndsWith('/') ? _options.BaseUrl : $"{_options.BaseUrl}/";
+        var reverseUri = new Uri(new Uri(baseUrl, UriKind.Absolute), "reverse");
+        var query = new List<string>
+        {
+            "format=jsonv2",
+            "addressdetails=1",
+            $"lat={Uri.EscapeDataString(latitude.ToString("R", CultureInfo.InvariantCulture))}",
+            $"lon={Uri.EscapeDataString(longitude.ToString("R", CultureInfo.InvariantCulture))}",
+            "zoom=18",
+        };
+
+        if (!string.IsNullOrWhiteSpace(_options.Language))
+        {
+            query.Add($"accept-language={Uri.EscapeDataString(_options.Language)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_options.CountryCodes))
+        {
+            query.Add($"countrycodes={Uri.EscapeDataString(_options.CountryCodes)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_options.ContactEmail))
+        {
+            query.Add($"email={Uri.EscapeDataString(_options.ContactEmail)}");
+        }
+
+        var separator = string.IsNullOrEmpty(reverseUri.Query) ? "?" : "&";
+        return new Uri($"{reverseUri.AbsoluteUri}{separator}{string.Join('&', query)}");
+    }
+
     private static GeocodingResult? Map(NominatimPlace place)
     {
         if (!double.TryParse(place.Latitude, NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude) ||
@@ -367,6 +443,49 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
             ProviderPlaceId = place.PlaceId.ToString(CultureInfo.InvariantCulture),
             MatchedAddress = place.DisplayName ?? string.Empty,
         };
+    }
+
+    private static string? ComposeAddressText(Dictionary<string, string>? address)
+    {
+        if (address is null)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+
+        void AddPart(string? value)
+        {
+            var trimmed = value?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) &&
+                !parts.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                parts.Add(trimmed);
+            }
+        }
+
+        AddPart(GetAddressValue(address, "postcode"));
+        AddPart(GetAddressValue(address, "country"));
+        AddPart(GetFirstAddressValue(address, "state", "province", "oblast"));
+        AddPart(GetFirstAddressValue(address, "city_district", "district", "county", "suburb"));
+        AddPart(GetFirstAddressValue(
+            address,
+            "city",
+            "town",
+            "village",
+            "hamlet",
+            "locality",
+            "municipality",
+            "isolated_dwelling"));
+        AddPart(GetFirstAddressValue(address, "road", "pedestrian"));
+
+        var houseNumber = GetAddressValue(address, "house_number");
+        if (houseNumber is not null)
+        {
+            AddPart($"д. {houseNumber}");
+        }
+
+        return parts.Count >= 2 ? string.Join(", ", parts) : null;
     }
 
     private static GeocodePrecision DeterminePrecision(NominatimPlace place)
@@ -432,6 +551,22 @@ public sealed class NominatimGeocodingProvider : IGeocodingProvider
             ? value
             : null;
 
+    private static string? GetFirstAddressValue(
+        Dictionary<string, string>? address,
+        params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var value = GetAddressValue(address, key);
+            if (value is not null)
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
     private static bool HasAddressValue(Dictionary<string, string>? address, string key) =>
         GetAddressValue(address, key) is not null;
 
@@ -480,4 +615,7 @@ internal sealed class NominatimPlace
 
     [JsonPropertyName("address")]
     public Dictionary<string, string>? Address { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
 }

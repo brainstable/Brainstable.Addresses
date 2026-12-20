@@ -83,6 +83,71 @@ public sealed class AddressesController(
         return Ok(response);
     }
 
+    /// <summary>Определяет ближайший адрес по координатам, переданным в строке запроса.</summary>
+    [HttpGet("reverse")]
+    [ProducesResponseType<ReverseGeocodeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status502BadGateway)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<ReverseGeocodeResponse>> ReverseFromQuery(
+        [FromQuery] double? latitude,
+        [FromQuery] double? longitude,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (latitude is null)
+        {
+            errors["latitude"] = ["Укажите широту."];
+        }
+        else if (!double.IsFinite(latitude.Value) || latitude is < -90 or > 90)
+        {
+            errors["latitude"] = ["Широта должна быть числом от −90 до 90."];
+        }
+
+        if (longitude is null)
+        {
+            errors["longitude"] = ["Укажите долготу."];
+        }
+        else if (!double.IsFinite(longitude.Value) || longitude is < -180 or > 180)
+        {
+            errors["longitude"] = ["Долгота должна быть числом от −180 до 180."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return ApiProblems.Validation(HttpContext, errors).ToProblemResult();
+        }
+
+        return Ok(await geocoding.ReverseGeocodeAsync(
+            latitude!.Value,
+            longitude!.Value,
+            cancellationToken));
+    }
+
+    /// <summary>Определяет ближайший адрес по координатам в JSON-теле запроса.</summary>
+    [HttpPost("reverse")]
+    [ProducesResponseType<ReverseGeocodeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status502BadGateway)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<ReverseGeocodeResponse>> Reverse(
+        [FromBody] ReverseGeocodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await geocoding.ReverseGeocodeAsync(
+            request.Latitude!.Value,
+            request.Longitude!.Value,
+            cancellationToken));
+    }
+
     private ProblemDetails? ValidateQueryAddress(string? address)
     {
         if (string.IsNullOrWhiteSpace(address))

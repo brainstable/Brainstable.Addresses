@@ -423,6 +423,104 @@ public sealed class NominatimGeocodingProviderTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => limiter.WaitAsync(cancellation.Token));
     }
 
+    [Fact]
+    public async Task ReverseGeocode_builds_reverse_query_and_extracts_structured_address()
+    {
+        var address = new Dictionary<string, string>
+        {
+            ["amenity"] = "Центральный университет",
+            ["house_number"] = "7",
+            ["road"] = "Тверская улица",
+            ["quarter"] = "58",
+            ["suburb"] = "Тверской район",
+            ["city"] = "Москва",
+            ["state"] = "Москва",
+            ["region"] = "Центральный федеральный округ",
+            ["postcode"] = "435678",
+            ["country"] = "Россия",
+            ["country_code"] = "ru",
+        };
+        var payload = JsonSerializer.Serialize(Place(
+            431431981,
+            "55.7585665",
+            "37.6117170",
+            "amenity",
+            address,
+            "Центральный университет, 7, Тверская улица, 58, Тверской район, Москва, Россия",
+            type: "university"));
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(payload));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.ReverseGeocodeAsync(
+            new ReverseGeocodingQuery { Latitude = 55.7579, Longitude = 37.6110 },
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("431431981", result.ProviderPlaceId);
+        Assert.Equal(55.7585665, result.Latitude);
+        Assert.Equal(37.6117170, result.Longitude);
+        Assert.Equal(GeocodePrecision.House, result.Precision);
+        Assert.Equal("nominatim", result.Provider);
+        Assert.Equal(
+            "Центральный университет, 7, Тверская улица, 58, Тверской район, Москва, Россия",
+            result.MatchedAddress);
+        Assert.Equal(
+            "435678, Россия, Москва, Тверской район, Тверская улица, д. 7",
+            result.AddressText);
+
+        var uri = Assert.Single(handler.RequestUris);
+        Assert.EndsWith("/reverse", uri.AbsolutePath, StringComparison.Ordinal);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        Assert.Equal("55.7579", query["lat"].ToString());
+        Assert.Equal("37.611", query["lon"].ToString());
+        Assert.Equal("18", query["zoom"].ToString());
+        Assert.Equal("jsonv2", query["format"].ToString());
+        Assert.Equal("1", query["addressdetails"].ToString());
+        Assert.Equal("ru", query["accept-language"].ToString());
+        Assert.Equal("ru", query["countrycodes"].ToString());
+        Assert.False(query.ContainsKey("email"));
+    }
+
+    [Fact]
+    public async Task ReverseGeocode_returns_null_when_nominatim_cannot_geocode_point()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            StubHttpMessageHandler.JsonResponse("{\"error\":\"Unable to geocode\"}"));
+        var provider = CreateProvider(handler);
+
+        var result = await provider.ReverseGeocodeAsync(
+            new ReverseGeocodingQuery { Latitude = 0, Longitude = 0 },
+            CancellationToken.None);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task ReverseGeocode_caches_result_by_coordinates()
+    {
+        var payload = JsonSerializer.Serialize(Place(
+            431431981,
+            "55.7585665",
+            "37.6117170",
+            "house",
+            new Dictionary<string, string>
+            {
+                ["house_number"] = "7",
+                ["road"] = "Тверская улица",
+                ["city"] = "Москва",
+            }));
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.JsonResponse(payload));
+        var provider = CreateProvider(handler);
+        var query = new ReverseGeocodingQuery { Latitude = 55.7579, Longitude = 37.6110 };
+
+        var first = await provider.ReverseGeocodeAsync(query, CancellationToken.None);
+        var second = await provider.ReverseGeocodeAsync(query, CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.Same(first, second);
+        Assert.Single(handler.RequestUris);
+    }
+
     private static NominatimGeocodingProvider CreateProvider(
         StubHttpMessageHandler handler,
         Action<GeocodingOptions>? configureOptions = null)

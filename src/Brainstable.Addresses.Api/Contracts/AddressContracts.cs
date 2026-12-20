@@ -149,3 +149,51 @@ public sealed record GeocodeAddressResponse
     /// <summary>Адрес объекта в том виде, в каком его вернул геокодер.</summary>
     public required string MatchedAddress { get; init; }
 }
+
+/// <summary>Запрос на обратное геокодирование по координатам.</summary>
+public sealed record ReverseGeocodeRequest
+{
+    /// <summary>Широта в градусах, от −90 до 90.</summary>
+    [Required(ErrorMessage = "Укажите широту.")]
+    [Range(-90d, 90d, ErrorMessage = "Широта должна быть от −90 до 90.")]
+    public double? Latitude { get; init; }
+
+    /// <summary>Долгота в градусах, от −180 до 180.</summary>
+    [Required(ErrorMessage = "Укажите долготу.")]
+    [Range(-180d, 180d, ErrorMessage = "Долгота должна быть от −180 до 180.")]
+    public double? Longitude { get; init; }
+}
+
+/// <summary>Результат обратного геокодирования: ближайший адрес и его компоненты.</summary>
+public sealed record ReverseGeocodeResponse
+{
+    /// <summary>Координаты, переданные в запросе.</summary>
+    public required Coordinates QueryCoordinates { get; init; }
+
+    /// <summary>Координаты найденного объекта, которые вернул геокодер.</summary>
+    public required Coordinates Coordinates { get; init; }
+
+    /// <summary>Точность, с которой координаты сопоставлены с адресным объектом.</summary>
+    public required GeocodePrecision Precision { get; init; }
+
+    /// <summary>Идентификатор использованного геокодера, например «nominatim».</summary>
+    public required string Provider { get; init; }
+
+    /// <summary>Идентификатор найденного объекта у поставщика геокодирования.</summary>
+    public required string ProviderPlaceId { get; init; }
+
+    /// <summary>Адрес в том виде, в каком его вернул геокодер.</summary>
+    public required string MatchedAddress { get; init; }
+
+    /// <summary>Нормализованный адрес, составленный из структурированных полей ответа геокодера.</summary>
+    public required string NormalizedAddress { get; init; }
+
+    /// <summary>Структурированные компоненты адреса.</summary>
+    public required AddressComponents Components { get; init; }
+
+    /// <summary>Предупреждения нормализатора.</summary>
+    public required IReadOnlyList<AddressWarning> Warnings { get; init; }
+
+    /// <summary>Расстояние от запрошенной точки до найденного объекта в метрах.</summary>
+    public double? DistanceMeters { get; init; }
+}
