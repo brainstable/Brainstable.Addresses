@@ -189,3 +189,9 @@ Content-Type: application/json
   "from": { "latitude": 55.7558, "longitude": 37.6173 },
   "to": { "latitude": 55.758339, "longitude": 37.61101 }
 }
+
+### 35. Метеостанция по WMO/SYNOP ID
+GET {{baseUrl}}/api/v1/weather-stations/27612
+
+### 36. Состав встроенного справочника метеостанций
+GET {{baseUrl}}/api/v1/weather-stations/status
