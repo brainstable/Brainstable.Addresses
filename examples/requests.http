@@ -121,3 +121,38 @@ Content-Type: application/json
 
 ### 18. Объект ГАР по GUID, полученному в запросе 15
 GET {{baseUrl}}/api/v1/gar/objects/cb983f95-4865-4320-bba0-ab6edc396ba5
+
+### 19. Подсказки ГАР по части адреса
+GET {{baseUrl}}/api/v1/gar/hints?query=%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0%2C%20%D0%A2%D0%B2%D0%B5%D1%80%D1%81%D0%BA%D0%B0%D1%8F%2C%207
+
+### 20. Каталог домов на улице: path и уровень из ответа ГАР
+POST {{baseUrl}}/api/v1/gar/items
+Content-Type: application/json
+
+{
+  "path": "563094.568057.569003.629541",
+  "addressLevel": 10,
+  "includeDescendants": false,
+  "limit": 3
+}
+
+### 21. Поиск объектов ГАР по кадастровому номеру
+GET {{baseUrl}}/api/v1/gar/objects/by-cadastral-number?cadastralNumber=77%3A01%3A0001005%3A1026
+
+### 22. Проверка: является ли дом потомком региона
+GET {{baseUrl}}/api/v1/gar/hierarchy/is-descendant?ancestorId=1405113&descendantId=57156938
+
+### 23. Проверка: есть ли у региона дочерние объекты до уровня дома
+GET {{baseUrl}}/api/v1/gar/hierarchy/has-descendants?parentId=1405113&upToLevel=10
+
+### 24. Состояние локального индекса
+GET {{baseUrl}}/api/v1/gar/index/status
+
+### 25. Последние изменения локального индекса
+GET {{baseUrl}}/api/v1/gar/index/changes?limit=20
+
+### 26. Обновить объекты локального индекса через официальный API
+POST {{baseUrl}}/api/v1/gar/index/refresh
+
+### 27. Ранее проиндексированный объект без обращения к внешнему API
+GET {{baseUrl}}/api/v1/gar/index/objects/cb983f95-4865-4320-bba0-ab6edc396ba5
