@@ -5,6 +5,7 @@ import type {
   GeocodeAddressResponse,
   NormalizeAddressResponse,
   ReverseGeocodeResponse,
+  RouteResponse,
 } from '../api/types'
 
 export const normalizeFixture: NormalizeAddressResponse = {
@@ -80,6 +81,38 @@ export const reverseFixture: ReverseGeocodeResponse = {
   },
   warnings: [],
   distanceMeters: 87.2,
+}
+
+export const routeFixture: RouteResponse = {
+  profile: 'driving',
+  provider: 'osrm',
+  from: { latitude: 55.7558, longitude: 37.6173 },
+  to: { latitude: 55.7583389, longitude: 37.6110096 },
+  snappedFrom: { latitude: 55.7558, longitude: 37.6173 },
+  snappedTo: { latitude: 55.7583389, longitude: 37.6110096 },
+  distanceMeters: 1782.1,
+  durationSeconds: 320.7,
+  geometry: [
+    { latitude: 55.7558, longitude: 37.6173 },
+    { latitude: 55.757, longitude: 37.614 },
+    { latitude: 55.7583389, longitude: 37.6110096 },
+  ],
+  steps: [
+    {
+      roadName: 'Тверская улица',
+      distanceMeters: 100,
+      durationSeconds: 20,
+      maneuverType: 'turn',
+      maneuverModifier: 'left',
+    },
+    {
+      roadName: 'Тверская улица',
+      distanceMeters: 1682.1,
+      durationSeconds: 300.7,
+      maneuverType: 'arrive',
+      maneuverModifier: 'right',
+    },
+  ],
 }
 
 export const warningNormalizeFixture: NormalizeAddressResponse = {

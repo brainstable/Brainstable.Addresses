@@ -16,6 +16,7 @@ import { HistoryList } from './components/HistoryList'
 import { LoadingCard } from './components/LoadingCard'
 import { MapPlaceholder, type MapPlaceholderState } from './components/MapPlaceholder'
 import { ReverseGeocodeSection } from './components/ReverseGeocodeSection'
+import { RouteSection } from './components/RouteSection'
 import { StatusBadge } from './components/StatusBadge'
 import { useApiHealth } from './hooks/useApiHealth'
 import {
@@ -354,6 +355,8 @@ export default function App() {
         </div>
 
         <ReverseGeocodeSection />
+
+        <RouteSection />
 
         <GarTools />
 

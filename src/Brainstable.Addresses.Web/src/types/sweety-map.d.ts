@@ -13,6 +13,12 @@ declare module 'sweety-map' {
     originalEvent?: Event
   }
 
+  export class Bounds {
+    constructor(corner1?: LatLngLike | [LatLngLike, LatLngLike], corner2?: LatLngLike)
+    extend(object: LatLngLike | Bounds): this
+    isValid(): boolean
+  }
+
   export interface MapOptions {
     center?: LatLngLike
     zoom?: number
@@ -38,6 +44,10 @@ declare module 'sweety-map' {
     getContainer(): HTMLElement
     on(type: 'click' | 'move' | 'moveend' | 'zoom' | 'zoomend', handler: (event: MapEvent) => void): this
     off(type: 'click' | 'move' | 'moveend' | 'zoom' | 'zoomend', handler: (event: MapEvent) => void): this
+    fitBounds(
+      bounds: Bounds | [LatLngLike, LatLngLike],
+      options?: { padding?: number | [number, number]; maxZoom?: number; animate?: boolean },
+    ): this
   }
 
   export interface TileLayerOptions {
@@ -118,6 +128,24 @@ declare module 'sweety-map' {
     setDraggable(draggable: boolean): this
     on(type: 'dragstart' | 'drag' | 'dragend', handler: (event: MapEvent) => void): this
     off(type: 'dragstart' | 'drag' | 'dragend', handler: (event: MapEvent) => void): this
+  }
+
+  export interface PolylineOptions {
+    color?: string
+    weight?: number
+    opacity?: number
+    lineCap?: string
+    lineJoin?: string
+    dashArray?: string | null
+    className?: string
+    interactive?: boolean
+  }
+
+  export class Polyline {
+    constructor(latlngs: LatLngLike[], options?: PolylineOptions)
+    addTo(map: Map): this
+    remove(): this
+    setLatLngs(latlngs: LatLngLike[]): this
   }
 
   export const version: string

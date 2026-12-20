@@ -18,6 +18,7 @@ import type {
   PostalCodeLookupResponse,
   PostalReferenceStatusResponse,
   ReverseGeocodeResponse,
+  RouteResponse,
 } from './types'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
@@ -189,6 +190,22 @@ export const apiClient = {
       longitude: String(longitude),
     }).toString()
     return request<ReverseGeocodeResponse>(`/api/v1/addresses/reverse?${search}`, { signal })
+  },
+
+  buildRoute(
+    fromLatitude: number,
+    fromLongitude: number,
+    toLatitude: number,
+    toLongitude: number,
+    signal?: AbortSignal,
+  ): Promise<RouteResponse> {
+    const search = new URLSearchParams({
+      fromLatitude: String(fromLatitude),
+      fromLongitude: String(fromLongitude),
+      toLatitude: String(toLatitude),
+      toLongitude: String(toLongitude),
+    }).toString()
+    return request<RouteResponse>(`/api/v1/routes?${search}`, { signal })
   },
 
   matchGar(address: string, signal?: AbortSignal): Promise<GarMatchResponse> {

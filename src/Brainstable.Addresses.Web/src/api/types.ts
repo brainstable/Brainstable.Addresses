@@ -272,6 +272,27 @@ export interface ReverseGeocodeResponse {
   distanceMeters: number | null
 }
 
+export interface RouteStep {
+  roadName: string | null
+  distanceMeters: number
+  durationSeconds: number
+  maneuverType: string | null
+  maneuverModifier: string | null
+}
+
+export interface RouteResponse {
+  profile: string
+  provider: string
+  from: Coordinates
+  to: Coordinates
+  snappedFrom: Coordinates
+  snappedTo: Coordinates
+  distanceMeters: number
+  durationSeconds: number
+  geometry: Coordinates[]
+  steps: RouteStep[]
+}
+
 export interface ApiProblem {
   title?: string
   status?: number

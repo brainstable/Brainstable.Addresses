@@ -4,6 +4,7 @@ import {
   garHintsFixture,
   geocodeFixture,
   reverseFixture,
+  routeFixture,
   warningNormalizeFixture,
 } from '../src/test/fixtures'
 
@@ -30,6 +31,12 @@ interface BackendMock {
   garRequests: AddressRequest[]
   hintRequests: string[]
   reverseRequests: { latitude: number; longitude: number }[]
+  routeRequests: {
+    fromLatitude: number
+    fromLongitude: number
+    toLatitude: number
+    toLongitude: number
+  }[]
 }
 
 async function mockBackend(
@@ -41,6 +48,12 @@ async function mockBackend(
     hints?: (query: string) => MockResult
     cadastral?: () => MockResult
     reverse?: (request: { latitude: number; longitude: number }) => MockResult
+    route?: (request: {
+      fromLatitude: number
+      fromLongitude: number
+      toLatitude: number
+      toLongitude: number
+    }) => MockResult
     postalStatus?: () => MockResult
     postalLookup?: (index: string) => MockResult
     postalRefresh?: () => MockResult
@@ -52,6 +65,7 @@ async function mockBackend(
     garRequests: [],
     hintRequests: [],
     reverseRequests: [],
+    routeRequests: [],
   }
 
   await page.route('**/tile.openstreetmap.org/**', async (route) => {
@@ -211,6 +225,19 @@ async function mockBackend(
     }
 
     await route.fulfill({ status: 404, body: 'Not found' })
+  })
+
+  await page.route('**/api/v1/routes?**', async (route) => {
+    const url = new URL(route.request().url())
+    const request = {
+      fromLatitude: Number(url.searchParams.get('fromLatitude')),
+      fromLongitude: Number(url.searchParams.get('fromLongitude')),
+      toLatitude: Number(url.searchParams.get('toLatitude')),
+      toLongitude: Number(url.searchParams.get('toLongitude')),
+    }
+    calls.routeRequests.push(request)
+    const result = handlers.route?.(request) ?? { status: 200, body: routeFixture }
+    await fulfillResult(route, result)
   })
 
   return calls
@@ -644,4 +671,38 @@ test('обратное геокодирование запускается по 
   await expect(section.locator('.reverse-result')).toContainText('435678')
   await expect(section.locator('.reverse-result')).toContainText('Центральный университет')
   await expect(section.getByLabel('Широта', { exact: true })).not.toHaveValue('55.758339')
+})
+
+test('строит маршрут между точками и показывает линию OSRM на карте', async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto('/')
+
+  const section = page.getByRole('region', { name: 'Маршрут между точками' })
+  await expect(section).toBeVisible()
+  await expect(section.getByLabel('Широта старта', { exact: true })).toHaveValue('55.755800')
+  await expect(section.getByLabel('Долгота старта', { exact: true })).toHaveValue('37.617300')
+  await expect(section.getByLabel('Широта финиша', { exact: true })).toHaveValue('55.758339')
+  await expect(section.getByLabel('Долгота финиша', { exact: true })).toHaveValue('37.611010')
+  await expect(section.locator('.route-map-placeholder')).toBeVisible()
+
+  await section.getByRole('button', { name: 'Построить маршрут', exact: true }).click()
+
+  await expect(
+    section.getByRole('heading', { name: '1,78 км · 5 мин', exact: true }),
+  ).toBeVisible()
+  await expect(section).toContainText('OSRM · автомобиль')
+  await expect(section).toContainText('Шаги маршрута (2)')
+  await expect(section.locator('.route-map.sweety-container')).toBeVisible()
+  await expect(section.locator('.route-map .route-line')).toHaveCount(1)
+  await expect(section.locator('.route-map .sweety-marker')).toHaveCount(2)
+  await expect(section.locator('.route-map .route-line')).toHaveAttribute('d', /M/)
+
+  expect(calls.routeRequests).toEqual([
+    {
+      fromLatitude: 55.7558,
+      fromLongitude: 37.6173,
+      toLatitude: 55.758339,
+      toLongitude: 37.61101,
+    },
+  ])
 })

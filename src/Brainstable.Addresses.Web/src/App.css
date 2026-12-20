@@ -2189,6 +2189,126 @@
   text-decoration: underline;
 }
 
+.route-map-frame {
+  height: 390px;
+}
+
+.route-map-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px;
+  border-style: dashed;
+  color: var(--muted);
+  text-align: center;
+}
+
+.route-map-placeholder svg {
+  color: var(--primary);
+  opacity: 0.75;
+}
+
+.route-map-placeholder p {
+  max-width: 260px;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.route-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.route-point {
+  min-width: 0;
+  margin: 0;
+  padding: 9px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+
+.route-point legend {
+  padding: 0 5px;
+  color: var(--primary-strong);
+  font-size: 0.68rem;
+  font-weight: 760;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.route-point .tool-field-row {
+  gap: 8px;
+}
+
+.route-provider-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  color: var(--info);
+  background: var(--info-bg);
+  font-size: 0.68rem;
+  font-weight: 720;
+  white-space: nowrap;
+}
+
+.route-result {
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.route-steps {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8fbff;
+  font-size: 0.74rem;
+}
+
+.route-steps summary {
+  padding: 9px 11px;
+  color: var(--primary-strong);
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.route-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 12px 12px 30px;
+  color: var(--ink-soft);
+}
+
+.route-steps li {
+  padding-left: 2px;
+  line-height: 1.45;
+}
+
+.route-step__road {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.route-step__road::before {
+  color: var(--muted);
+  content: ' · ';
+}
+
+.route-step__distance {
+  margin-left: 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .gar-tools {
   margin-top: 44px;
   padding-top: 30px;
@@ -3179,6 +3299,10 @@
   }
 
   .reverse-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .route-points {
     grid-template-columns: 1fr;
   }
 

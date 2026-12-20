@@ -11,6 +11,7 @@ import {
   geocodeFixture,
   normalizeFixture,
   reverseFixture,
+  routeFixture,
   warningNormalizeFixture,
 } from './test/fixtures'
 
@@ -59,6 +60,14 @@ vi.mock('./components/AddressMap', () => ({
   },
 }))
 
+vi.mock('./components/RouteMap', () => ({
+  RouteMap: (props: { route: { geometry: unknown[]; distanceMeters: number } }) => (
+    <div data-testid="route-map" data-points={props.route.geometry.length}>
+      Маршрут {props.route.distanceMeters}
+    </div>
+  ),
+}))
+
 type FetchHandler = (init?: RequestInit) => Response | Promise<Response>
 
 function mockApi(
@@ -67,6 +76,7 @@ function mockApi(
     normalize?: FetchHandler
     geocode?: FetchHandler
     reverse?: FetchHandler
+    route?: FetchHandler
     gar?: FetchHandler
     hints?: FetchHandler
     cadastral?: FetchHandler
@@ -99,6 +109,9 @@ function mockApi(
       return handlers.reverse
         ? handlers.reverse(init)
         : createMockResponse(200, reverseFixture)
+    }
+    if (url.startsWith('/api/v1/routes?')) {
+      return handlers.route ? handlers.route(init) : createMockResponse(200, routeFixture)
     }
     if (url === '/api/v1/addresses/gar/match') {
       return handlers.gar ? handlers.gar(init) : createMockResponse(200, garFixture)
@@ -1008,5 +1021,61 @@ describe('App', () => {
     expect(
       fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/addresses/reverse')),
     ).toBe(false)
+  })
+
+  it('строит маршрут по координатам и показывает расстояние, время и карту', async () => {
+    const fetchMock = mockApi({
+      route: () => createMockResponse(200, routeFixture),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    expect(
+      screen.getByRole('heading', { name: 'Маршрут между точками' }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Широта старта')).toHaveValue('55.755800')
+    expect(screen.getByLabelText('Долгота старта')).toHaveValue('37.617300')
+    expect(screen.getByLabelText('Широта финиша')).toHaveValue('55.758339')
+    expect(screen.getByLabelText('Долгота финиша')).toHaveValue('37.611010')
+    expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Построить маршрут' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '1,78 км · 5 мин' }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('route-map')).toHaveAttribute('data-points', '3')
+    expect(screen.getByText('OSRM · автомобиль')).toBeInTheDocument()
+    expect(screen.getByText('Шаги маршрута (2)')).toBeInTheDocument()
+    expect(screen.getByText('Поворот налево')).toBeInTheDocument()
+    expect(screen.getByText('Прибытие')).toBeInTheDocument()
+    expect(
+      callsTo(
+        fetchMock,
+        '/api/v1/routes?fromLatitude=55.7558&fromLongitude=37.6173' +
+          '&toLatitude=55.758339&toLongitude=37.61101',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('проверяет координаты маршрута до запроса', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    render(<App />)
+    await waitForApiOnline()
+
+    const fromLatitude = screen.getByLabelText('Широта старта')
+    await user.clear(fromLatitude)
+    await user.type(fromLatitude, '91')
+    await user.click(screen.getByRole('button', { name: 'Построить маршрут' }))
+
+    expect(
+      await screen.findByText('Широта старта должна быть числом от −90 до 90.'),
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/v1/routes')),
+    ).toBe(false)
+    expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
   })
 })
